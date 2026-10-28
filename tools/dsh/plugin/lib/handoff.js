@@ -44,7 +44,7 @@ export function handoff(args, cwd) {
   fs.mkdirSync(dir, { recursive: true })
   let commit = null
   if (a.status !== 'blocked') {
-    git(cwd, ['add', '-A', '--', '.', ':(exclude)target', ':(exclude)handoff.tmp'])
+    git(cwd, ['add', '-A', '--', '.', ':(exclude)target', ':(exclude).dsh-run', ':(exclude)node_modules'])
     if (git(cwd, ['diff', '--cached', '--name-only'])) {
       git(cwd, ['commit', '-q', '-m', commitMessage(a)])
     }

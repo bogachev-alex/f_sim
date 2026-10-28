@@ -27,7 +27,7 @@ for d in target viewer/node_modules; do
 done
 allow="$(sed -n 's/^allow:[[:space:]]*//p' "$work/tasks/$id/brief.md" | head -1)"
 
-log="$work/.dsh-run"; mkdir -p "$log"
+log="$(dirname "$work")/$id.log"; mkdir -p "$log"  # outside the clone so handoff never commits it
 printf '%s\n' "Execute task $id. Read tasks/$id/brief.md first; follow AGENTS.md. Finish with one handoff call." > "$log/prompt.txt"
 echo "task $id on $branch (effort $effort, allow: ${allow:-none})"
 set +e

@@ -45,11 +45,9 @@ Design:
   at most `runs.max_active` active. A started run lasts `duration_s` (kind specific, config)
   or until the target is reached, the team loses the ball, or the runner receives the ball.
 - Effect: while a run is active, override the runner's anchor with `target` and set
-  `mods.urgent[n] = true` (sprint). Cancel the run immediately and drop `urgent` if the
-  runner would be offside after the pass is launched is NOT needed (offside is not enforced
-  until M6); instead keep the offside clamp: Behind target x is clamped to
-  `offside_x + overshoot` (config, may be 0).
-  Only attackers on the ball-owning team get runs. Defending team never runs.
+  `mods.urgent[n] = true` (sprint). Behind targets keep the offside clamp: target x is
+  limited to `offside_x + overshoot` (config, may be 0). The real offside rule is M6.
+  Only attackers on the ball-owning team run; end all runs of a team when it loses the ball.
 - Role weights: add optional `run_bias { behind, overlap, check }` to the role config
   (`#[serde(default)]` = 1.0 each; range 0..2) and set meaningful values in
   `config/roles/` for: line_striker, shadow_striker (behind high), overlapping_fb,

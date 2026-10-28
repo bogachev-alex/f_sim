@@ -9,6 +9,7 @@ pub mod data;
 pub mod decision;
 pub mod defense;
 pub mod embedded;
+pub mod intent;
 pub mod live_match;
 pub mod match_loop;
 pub mod metrics;

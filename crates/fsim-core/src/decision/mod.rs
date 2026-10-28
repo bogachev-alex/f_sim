@@ -4,6 +4,7 @@
 
 mod candidates;
 mod eval;
+pub(crate) mod intent;
 mod lookahead;
 mod shot;
 
@@ -11,6 +12,7 @@ pub use eval::{
     angle_sigma, ball_flight, pass_launch, pass_terms, reception_probability, speed_sigma,
     FlightProfile, Launch, PassTerms, LOFT_RECEIVE_SPEED_FACTOR,
 };
+pub use intent::IntentBonus;
 pub use shot::{goal_angle, xg};
 
 use crate::config::{DecisionConfig, PhysicsConfig};
@@ -153,9 +155,21 @@ pub struct Decision {
     pub n_generated: usize,
 }
 
-/// Решение владельца мяча: этапы 1 и 2, softmax.
-#[inline(never)]
+/// Решение владельца мяча без командного намерения.
 pub fn decide(ctx: &Ctx, rng: &mut Rng, commit: &mut Commit, tick: u32, tick_hz: u32) -> Decision {
+    decide_with_intent(ctx, &IntentBonus::NEUTRAL, rng, commit, tick, tick_hz)
+}
+
+/// Решение владельца мяча: этапы 1 и 2, бонус намерения, softmax.
+#[inline(never)]
+pub fn decide_with_intent(
+    ctx: &Ctx,
+    intent: &IntentBonus,
+    rng: &mut Rng,
+    commit: &mut Commit,
+    tick: u32,
+    tick_hz: u32,
+) -> Decision {
     let cfg = ctx.cfg;
     let me_pos = ctx.mates_pos[ctx.me];
     let pressure = ctx.pressure_at(me_pos);
@@ -189,6 +203,7 @@ pub fn decide(ctx: &Ctx, rng: &mut Rng, commit: &mut Commit, tick: u32, tick_hz:
         if gamma > 0.0 {
             c.u += gamma * c.p * lookahead::second_move(ctx, c);
         }
+        c.u += intent.bonus(c.kind, me_pos, c.point);
         // Прежнее направление ведения получает бонус гистерезиса.
         if c.kind == Kind::Dribble
             && commit.active

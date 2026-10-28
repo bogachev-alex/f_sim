@@ -114,6 +114,40 @@ pub struct Commit {
     pub time_s: f32,
 }
 
+/// Командное намерение (`docs/03-decisions.md` §5, `REQ-M5-004`): период выбора, гистерезис,
+/// веса выбора и бонусы полезности по видам намерения.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Intent {
+    /// Период пересчёта намерения, с (1,0..2,0).
+    pub period_s: f32,
+    /// Минимальное удержание намерения после смены, с.
+    pub min_hold_s: f32,
+    /// Предельное удержание: раз в 1–2 с команда пересматривает выбор (`docs/03-decisions.md` §5).
+    pub max_hold_s: f32,
+    /// Насколько новый вариант должен быть лучше прошлого для смены.
+    pub commit_margin: f32,
+    /// Влияние слабого канала и стиля на выбор намерения.
+    pub weak_zone_gain: f32,
+    /// Влияние положения мяча на выбор намерения.
+    pub ball_gain: f32,
+    pub style_weight: f32,
+    /// Влияние счёта: удержание при преимуществе и погоня при отставании (на гол).
+    pub score_gain: f32,
+    pub chase_gain: f32,
+    /// Минута, после которой ведущая команда бережёт счёт.
+    pub minute_late: f32,
+    pub late_hold_gain: f32,
+    /// Опорная дистанция нормировки бонусов, м.
+    pub distance_ref_m: f32,
+    /// Бонусы полезности (`intent.*_gain`).
+    pub progress_gain: f32,
+    pub switch_gain: f32,
+    pub recycle_gain: f32,
+    pub fast_break_gain: f32,
+    pub overload_gain: f32,
+}
+
 /// Один ход вперёд: вес продолжения γ и его горизонт (`docs/03-decisions.md` §4).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -240,6 +274,7 @@ pub struct DecisionConfig {
     pub utility: Utility,
     pub softmax: Softmax,
     pub commit: Commit,
+    pub intent: Intent,
     pub lookahead: Lookahead,
     pub combo: Combo,
     pub control: Control,
@@ -417,6 +452,30 @@ impl DecisionConfig {
         f("softmax.fatigue", s.fatigue, 0.0, 1.0)?;
         f("commit.margin", c.commit.margin, 0.0, 0.1)?;
         f("commit.time_s", c.commit.time_s, 0.0, 5.0)?;
+        let it = &c.intent;
+        f("intent.period_s", it.period_s, 1.0, 2.0)?;
+        f("intent.min_hold_s", it.min_hold_s, 0.5, 2.0)?;
+        f("intent.max_hold_s", it.max_hold_s, 1.0, 5.0)?;
+        o(
+            "intent.min_hold_s",
+            "intent.max_hold_s",
+            it.min_hold_s,
+            it.max_hold_s,
+        )?;
+        f("intent.commit_margin", it.commit_margin, 0.0, 0.1)?;
+        f("intent.weak_zone_gain", it.weak_zone_gain, 0.0, 2.0)?;
+        f("intent.ball_gain", it.ball_gain, 0.0, 10.0)?;
+        f("intent.style_weight", it.style_weight, 0.0, 1.0)?;
+        f("intent.score_gain", it.score_gain, 0.0, 2.0)?;
+        f("intent.chase_gain", it.chase_gain, 0.0, 2.0)?;
+        f("intent.minute_late", it.minute_late, 0.0, 120.0)?;
+        f("intent.late_hold_gain", it.late_hold_gain, 0.0, 1.0)?;
+        f("intent.distance_ref_m", it.distance_ref_m, 1.0, 60.0)?;
+        f("intent.progress_gain", it.progress_gain, 0.0, 0.2)?;
+        f("intent.switch_gain", it.switch_gain, 0.0, 0.2)?;
+        f("intent.recycle_gain", it.recycle_gain, 0.0, 0.2)?;
+        f("intent.fast_break_gain", it.fast_break_gain, 0.0, 0.2)?;
+        f("intent.overload_gain", it.overload_gain, 0.0, 0.2)?;
         let la = &c.lookahead;
         f("lookahead.gamma_min", la.gamma_min, 0.0, 1.0)?;
         f("lookahead.gamma_max", la.gamma_max, 0.0, 1.0)?;

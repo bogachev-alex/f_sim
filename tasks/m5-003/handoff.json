@@ -1,0 +1,51 @@
+{
+  "task": "m5-003",
+  "status": "done",
+  "summary": "Implemented REQ-M5-004: deterministic TeamIntent selection (style, ball, score, minute, weak channel), IntentBonus utility added in decide_with_intent, neutral decide wrapper, LiveMatch scheduling/forced re-decision/intent_changes, config intent section/ranges, and new_intent tests. 20-min seed-7: 551/550 changes per team and stable hash. 90-min seed-1: 0.32 s and [2494, 2493] changes. verify fast fsim-core and verify full pass; golden updated.",
+  "commit": "b151bc3",
+  "branch": "feat/m5-003",
+  "files": [
+    "config/decision.json",
+    "crates/fsim-core/src/config/decision.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/decision/intent.rs",
+    "crates/fsim-core/src/decision/mod.rs",
+    "crates/fsim-core/src/intent.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_intent.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M5-004",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -q -p fsim-core --test new_intent -- --nocapture",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -q -p fsim-core --test determinism",
+      "ok": true
+    },
+    {
+      "cmd": "/usr/bin/time -p ./target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Added intent.max_hold_s (2 s): when the current intent ossifies, the next-best option is chosen, so the required 1 change per 3 s lower bound is met without RNG. The brief only specified min_hold_s/commit_margin."
+  ]
+}

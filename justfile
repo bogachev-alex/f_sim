@@ -1,7 +1,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Все проверки этапа.
-check: fmt-check clippy test gen-types wasm-determinism viewer-check
+check: fmt-check clippy test gen-types wasm-determinism viewer-check plugin-test reqs
 
 fmt:
     cargo fmt --all
@@ -48,3 +48,25 @@ viewer-check: viewer-wasm gen-types
 
 viewer-dev: viewer-wasm gen-types
     cd viewer && npm run dev
+
+# Quick loop: format, lint, tests of one crate (default fsim-core).
+fast crate="fsim-core":
+    cargo fmt --all -- --check
+    cargo clippy -q -p {{crate}} --all-targets -- -D warnings
+    cargo test -q -p {{crate}}
+
+# Tests of the DeepSeek Harness plugin (guard, verify, handoff).
+plugin-test:
+    npm --prefix tools/dsh/plugin test --silent
+
+# Requirement ids cited anywhere must exist in docs/requirements.md; prints evidence status.
+reqs:
+    node scripts/check-requirements.mjs
+
+# One-time: install the DSH profile `fsim` (lean tools + fsim-dsh bundle).
+dsh-setup:
+    bash scripts/dsh_setup.sh
+
+# Run a task for the DSH agent in an isolated clone: just dsh-run <id> [--effort high]
+dsh-run id *args:
+    bash scripts/dsh_run.sh {{id}} {{args}}

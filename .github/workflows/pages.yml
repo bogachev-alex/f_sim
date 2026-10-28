@@ -3,6 +3,7 @@ name: Pages
 on:
   push:
     branches: [main]
+    paths-ignore: ['tasks/**', 'tools/**', 'docs/**', '.agents/**', 'AGENTS.md', 'CLAUDE.md', 'scripts/dsh_*']
   workflow_dispatch:
 
 permissions:

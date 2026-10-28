@@ -1,0 +1,51 @@
+# DSH profile `fsim`: lean tool set and low token spend for f_sim implementation tasks.
+# Installed by scripts/dsh_setup.sh. Effort per run: FSIM_EFFORT=off|low|high|max (default low).
+
+# Short persona; project rules come from AGENTS.md.
+- id: system-prompt
+  config:
+    personaPrefix: >-
+      You are a senior Rust/TypeScript engineer. Be terse. Think briefly. Follow AGENTS.md.
+
+# Reasoning effort is the largest output-token lever.
+- id: llm-deepseek
+  config:
+    reasoningEffort: !!js process.env.FSIM_EFFORT || 'low'
+
+# Tools that are never needed for implementation tasks (each costs prompt tokens every step).
+- id: tool-goal
+  disabled: true
+- id: tool-workflow
+  disabled: true
+- id: tool-subagent
+  disabled: true
+- id: tool-subagent-fork
+  disabled: true
+- id: tool-subagent-control
+  disabled: true
+- id: tool-subagent-list-agents
+  disabled: true
+- id: tool-todo
+  disabled: true
+- id: tool-jobs
+  disabled: true
+- id: tool-web
+  disabled: true
+- id: tool-working-directory
+  disabled: true
+- id: plan-mode
+  disabled: true
+
+# Keep conversation history small: condense early and prune big tool results.
+- id: compaction-basic
+  config:
+    thresholdRatio: 0.12
+    retainRatio: 0.05
+- id: spill-policy
+  config:
+    maxInlineTokens: 3000
+- id: tool-result-pruner
+  config:
+    thresholdChars: 4000
+    headChars: 2000
+    tailChars: 600

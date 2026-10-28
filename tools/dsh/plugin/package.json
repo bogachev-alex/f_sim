@@ -1,0 +1,17 @@
+{
+  "name": "fsim-dsh",
+  "version": "0.1.0",
+  "private": true,
+  "description": "f_sim bundle for DeepSeek Harness: path/command guard, compact verify tool, handoff tool.",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "cordis.patch.yml"],
+  "license": "MIT",
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } },
+  "scripts": { "test": "node --test lib/*.test.js" }
+}

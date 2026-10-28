@@ -1,0 +1,4 @@
+# f_sim bundle: one plugin row mounting the guard and the two tools.
+- insert:
+    - id: fsim-dsh
+      name: fsim-dsh

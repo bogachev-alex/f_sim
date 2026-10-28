@@ -56,6 +56,16 @@ pub enum BallState {
     Dead { team: u8, taker: u8, ticks: u32 },
 }
 
+#[derive(Clone, Copy, Debug)]
+struct CompletedPass {
+    team: u8,
+    from: u8,
+    to: u8,
+    tick: u32,
+    /// Цель принятого паса в координатах команды.
+    target: Vec2,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize)]
 pub struct MatchStats {
     pub passes: [u32; 2],
@@ -65,6 +75,11 @@ pub struct MatchStats {
     pub tackles_failed: [u32; 2],
     /// Новые владения (получение мяча после ничьего, перехвата или отбора).
     pub possessions: [u32; 2],
+    /// Комбинации (`REQ-M5-002`): пас-в-пас (цепочки), стенки (give and go), цепочки с
+    /// выигрышем вперёд не меньше `combo.min_gain_m`.
+    pub chains: [u32; 2],
+    pub walls: [u32; 2],
+    pub forward_chains: [u32; 2],
     pub out_of_play: u32,
     pub goals: [u32; 2],
     /// Принятые решения по видам `decision::Kind` (по порядку объявления).
@@ -138,6 +153,10 @@ pub struct LiveMatch<S: FrameSink> {
     pass_kind: u8,
     /// Корзина калибровки текущего паса.
     pass_bucket: u8,
+    /// Последний принятый пас для статистики комбинаций.
+    last_completed: Option<CompletedPass>,
+    /// Цель текущего паса в координатах команды.
+    pass_target: Vec2,
     /// Текущая цепочка передач одной пары: пара (кто, кому) и длина.
     pingpong: (u8, u8, u32),
     stuck_ticks: u32,
@@ -197,6 +216,8 @@ impl<S: FrameSink> LiveMatch<S> {
             carry_since: 0,
             pass_kind: 0,
             pass_bucket: 0,
+            last_completed: None,
+            pass_target: Vec2::ZERO,
             pingpong: (255, 255, 0),
             stuck_ticks: 0,
             commit: Commit::default(),
@@ -246,6 +267,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.prev_ball = self.world.ball_pos;
         self.dead_point = Vec2::ZERO;
         self.last_touch_team = team;
+        self.last_completed = None;
         // Розыгрыш с центра: ближайший к мячу полевой игрок команды.
         let taker = self.nearest_outfield(team, Vec2::ZERO);
         let wait = if first {
@@ -315,6 +337,12 @@ impl<S: FrameSink> LiveMatch<S> {
             team: team as u8,
             slot: slot as u8,
         };
+        if self
+            .last_completed
+            .is_some_and(|cp| cp.team as usize != team)
+        {
+            self.last_completed = None;
+        }
         self.shot = None;
         self.last_touch_team = team;
         let awareness = self.play.teams[team].skills[slot].awareness;
@@ -538,6 +566,7 @@ impl<S: FrameSink> LiveMatch<S> {
             ticks,
         };
         self.last_touch_team = team;
+        self.last_completed = None;
     }
 
     /// Исполнитель подбегает к мячу; по истечении паузы он берёт мяч.
@@ -612,6 +641,13 @@ impl<S: FrameSink> LiveMatch<S> {
                         self.stats.pass_completed[self.pass_kind as usize] += 1;
                         self.stats.pass_calibration[self.pass_bucket as usize][1] += 1;
                         self.track_pingpong(kicker.unwrap_or(0), n);
+                        self.last_completed = Some(CompletedPass {
+                            team: k as u8,
+                            from: kicker.unwrap_or(0) as u8,
+                            to: n as u8,
+                            tick: self.world.tick,
+                            target: self.pass_target,
+                        });
                     } else {
                         self.stats.interceptions[team] += 1;
                         self.log(|| format!("перехват команда {team} игрок {slot}"));
@@ -925,6 +961,24 @@ impl<S: FrameSink> LiveMatch<S> {
         self.last_touch_team = k;
     }
 
+    /// Учёт комбинаций при запуске паса (`REQ-M5-002`): пас-в-пас после приёма в окне.
+    fn tally_combo(&mut self, k: usize, from: u8, receiver: Option<u8>, point: Vec2) {
+        let Some(cp) = self.last_completed else {
+            return;
+        };
+        let dt = (self.world.tick - cp.tick) as f32 / self.hz as f32;
+        if cp.team as usize != k || cp.to != from || dt > self.dec.combo.window_s {
+            return;
+        }
+        self.stats.chains[k] += 1;
+        if receiver == Some(cp.from) {
+            self.stats.walls[k] += 1;
+        }
+        if point.x >= cp.target.x + self.dec.combo.min_gain_m {
+            self.stats.forward_chains[k] += 1;
+        }
+    }
+
     /// Время подряд, которое мяч проводит у границы поля (детектор залипания).
     #[inline(never)]
     fn track_stuck(&mut self) {
@@ -1014,6 +1068,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.world.ball_vel = Vec3::new(dir.x * speed, dir.y * speed, launch.vz);
         self.world.ball_pos.z = self.phys.ball.radius_m;
         let receiver = (c.slot != NO_SLOT).then_some((k * SLOTS + c.slot as usize) as u8);
+        self.tally_combo(k, n as u8, receiver, c.point);
         self.state = BallState::Flight {
             team: k as u8,
             kicker: n as u8,
@@ -1030,6 +1085,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.stats.pass_attempts[c.kind as usize] += 1;
         self.stats.pass_expected[c.kind as usize] += c.p;
         self.pass_kind = c.kind as u8;
+        self.pass_target = c.point;
         self.pass_bucket = ((c.p * 10.0) as usize).min(9) as u8;
         self.stats.pass_calibration[self.pass_bucket as usize][0] += 1;
         self.kick_pos = from;

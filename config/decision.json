@@ -78,6 +78,10 @@
     "horizon_s": 0.8,
     "lane_ref_m": 4.0
   },
+  "combo": {
+    "window_s": 1.2,
+    "min_gain_m": 5.0
+  },
   "control": {
     "reach_m": 0.9,
     "reach_height_m": 1.1,

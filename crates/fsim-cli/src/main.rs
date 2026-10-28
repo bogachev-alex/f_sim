@@ -218,6 +218,13 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     "{}: передач {} (точных {:.0}%), перехватов {}, отборов {} (неудачных {}), владений {}",
                     ["A", "B"][k], s.passes[k], acc, s.interceptions[k], s.tackles_won[k], s.tackles_failed[k], s.possessions[k]
                 );
+                println!(
+                    "комбинации {}: цепочек {}, стенок {}, вперёд {}",
+                    ["A", "B"][k],
+                    s.chains[k],
+                    s.walls[k],
+                    s.forward_chains[k]
+                );
             }
             println!(
                 "выходов мяча за линии {}, голов {}:{}",

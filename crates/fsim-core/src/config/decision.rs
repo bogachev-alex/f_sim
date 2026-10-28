@@ -129,6 +129,16 @@ pub struct Lookahead {
     pub lane_ref_m: f32,
 }
 
+/// Окно статистики комбинаций: пас-в-пас и стенка (`REQ-M5-002`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Combo {
+    /// Максимальная пауза между приёмом паса и следующим пасом, с.
+    pub window_s: f32,
+    /// Минимальный выигрыш вперёд для цепочки, м.
+    pub min_gain_m: f32,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Control {
@@ -231,6 +241,7 @@ pub struct DecisionConfig {
     pub softmax: Softmax,
     pub commit: Commit,
     pub lookahead: Lookahead,
+    pub combo: Combo,
     pub control: Control,
     pub duel: Duel,
     pub restart: Restart,
@@ -413,6 +424,8 @@ impl DecisionConfig {
         f("lookahead.min_quality", la.min_quality, 0.0, 1.0)?;
         f("lookahead.horizon_s", la.horizon_s, 0.0, 2.0)?;
         f("lookahead.lane_ref_m", la.lane_ref_m, 0.5, 10.0)?;
+        f("combo.window_s", c.combo.window_s, 0.2, 5.0)?;
+        f("combo.min_gain_m", c.combo.min_gain_m, 0.0, 30.0)?;
         let ct = &c.control;
         f("control.reach_m", ct.reach_m, 0.3, 3.0)?;
         f("control.reach_height_m", ct.reach_height_m, 0.3, 3.0)?;

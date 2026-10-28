@@ -1,0 +1,36 @@
+{
+  "task": "m5-002",
+  "status": "done",
+  "summary": "Added combo stats (chains/walls/forward_chains) to MatchStats, config combo {window_s 1.2, min_gain_m 5.0} with range checks, tracking via last_completed cleared on turnover/dead ball/goal, CLI line, and tests/new_combo.rs. Stats only: golden hashes unchanged; verify full passes. fsim match --minutes 90 --seed 1: \"комбинации A: цепочек 98, стенок 30, вперёд 33\" / \"комбинации B: цепочек 95, стенок 23, вперёд 36\". walls_ok dropped as permitted.",
+  "commit": "0be8b00",
+  "branch": "feat/m5-002",
+  "files": [
+    "config/decision.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/decision.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/tests/new_combo.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M5-002",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

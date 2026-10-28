@@ -1,0 +1,42 @@
+{
+  "task": "m5-001",
+  "status": "done",
+  "summary": "Added decision/lookahead.rs: gamma from mean(vision,decisions) via new lookahead config section (gamma_min/max, min_quality, horizon_s, lane_ref_m, range-checked), and second_move = best receiver follow-up (pass to every other mate incl. original passer, projected by vel*horizon; plus forward carry), xT gain over c.point scaled by lane clearance, clamped at 0. decide (and explain) add gamma*c.p*second_move after stage-2 eval, before the dribble-commit bonus. New tests cover threshold-off equality and a wall pass beating a dead-end pass. Only GOLDEN_MATCH changed. 90-min match runs in 0.32 s.",
+  "commit": "debe929",
+  "branch": "feat/m5-001",
+  "files": [
+    "config/decision.json",
+    "crates/fsim-core/src/config/decision.rs",
+    "crates/fsim-core/src/decision/candidates.rs",
+    "crates/fsim-core/src/decision/lookahead.rs",
+    "crates/fsim-core/src/decision/mod.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_lookahead.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M5-001",
+      "note": "gamma threshold + second_move applied to pass utilities; new_lookahead tests",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim match --minutes 90 --seed 1 (0.32 s)",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "second_move returns 0 for passes whose target point is not ahead of the passer (same x). Without this guard one-move lookahead makes two mates exchange backward/forward passes; existing tests/live_match.rs no_pingpong threshold failed (chain 7 > 6).",
+    "explain() mirrors decide(), so debug and tests see the same lookahead utilities."
+  ]
+}

@@ -20,8 +20,8 @@ pub use attributes::Attributes;
 pub use composites::Composites;
 pub use curves::{CurveSpec, CurvesConfig};
 pub use decision::{
-    Candidates, Commit, Control, DecisionConfig, Duel, PassModel, Pressure, Reaction, Restart,
-    Save, Shot, Softmax, Utility, Xg,
+    Candidates, Commit, Control, DecisionConfig, Duel, Intent as IntentConfig, PassModel, Pressure,
+    Reaction, Restart, Save, Shot, Softmax, Utility, Xg,
 };
 pub use defense::{Assign, CounterPress, DefenseConfig, Marking, Owner, Press};
 pub use formations::{Formations, Slot};

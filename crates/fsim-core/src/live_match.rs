@@ -4,8 +4,9 @@
 
 use crate::arrival::time_to_reach;
 use crate::config::{Config, DecisionConfig, PhysicsConfig};
-use crate::decision::{self, Candidate, Commit, Ctx, Decision, Kind, NO_SLOT};
+use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
 use crate::defense::{DUTY_CHASE, DUTY_RECEIVE};
+use crate::intent::{self, IntentInput, TeamIntent};
 use crate::physics::ball::{BallEnv, BallModel};
 use crate::pitch_control::ControlGrid;
 use crate::positioning::lerp;
@@ -82,6 +83,8 @@ pub struct MatchStats {
     pub forward_chains: [u32; 2],
     pub out_of_play: u32,
     pub goals: [u32; 2],
+    /// Смены командного намерения (`REQ-M5-004`) по командам.
+    pub intent_changes: [u32; 2],
     /// Принятые решения по видам `decision::Kind` (по порядку объявления).
     pub decisions: [u32; 8],
     /// Передачи по видам: попыток, принятых партнёром, сумма оценённых вероятностей успеха.
@@ -147,6 +150,9 @@ pub struct LiveMatch<S: FrameSink> {
     stumble: [u32; PLAYERS],
     duel_cd: [u32; PLAYERS],
     next_decision: u32,
+    /// Командные намерения и тики следующего пересчёта.
+    intents: [TeamIntent; 2],
+    next_intent: [u32; 2],
     /// Тик получения мяча текущим владельцем.
     carry_since: u32,
     /// Вид последнего паса (для учёта завершённых передач по видам).
@@ -213,6 +219,8 @@ impl<S: FrameSink> LiveMatch<S> {
             stumble: [0; PLAYERS],
             duel_cd: [0; PLAYERS],
             next_decision: 0,
+            intents: [TeamIntent::INITIAL; 2],
+            next_intent: [0; 2],
             carry_since: 0,
             pass_kind: 0,
             pass_bucket: 0,
@@ -392,6 +400,7 @@ impl<S: FrameSink> LiveMatch<S> {
         if matches!(self.state, BallState::Carried { .. }) {
             self.resolve_duels();
         }
+        self.update_intents();
         if matches!(self.state, BallState::Carried { .. }) {
             self.maybe_decide();
         }
@@ -476,6 +485,51 @@ impl<S: FrameSink> LiveMatch<S> {
 
     pub fn team(&self, k: usize) -> &TeamSetup {
         &self.play.teams[k]
+    }
+
+    /// Текущее командное намерение (`REQ-M5-004`).
+    pub fn intent(&self, team: usize) -> &TeamIntent {
+        &self.intents[team]
+    }
+
+    /// Пересчёт намерений команд, когда истёк `intent.period_s`; смена запускает решение
+    /// владельца этой команды немедленно.
+    fn update_intents(&mut self) {
+        let half = self.phys.pitch.length_m * 0.5;
+        for k in 0..2 {
+            if self.world.tick < self.next_intent[k] {
+                continue;
+            }
+            let ball = world_to_team(k, self.ball2(), half);
+            let mut opp = [Vec2::ZERO; SLOTS];
+            for (i, o) in opp.iter_mut().enumerate() {
+                *o = world_to_team(k, self.pos((1 - k) * SLOTS + i), half);
+            }
+            let next = {
+                let input = IntentInput {
+                    cfg: &self.dec.intent,
+                    xt: &self.xt,
+                    style: &self.play.teams[k].style,
+                    ball,
+                    opp_pos: &opp,
+                    length: self.phys.pitch.length_m,
+                    width: self.phys.pitch.width_m,
+                    score_diff: self.stats.goals[k] as f32 - self.stats.goals[1 - k] as f32,
+                    minute: self.world.tick as f32 / self.hz as f32 / 60.0,
+                    tick: self.world.tick,
+                    hz: self.hz,
+                };
+                intent::update(&self.intents[k], &input)
+            };
+            self.next_intent[k] = self.world.tick + self.secs_to_ticks(self.dec.intent.period_s);
+            if next.changed {
+                self.stats.intent_changes[k] += 1;
+                if matches!(self.state, BallState::Carried { team, .. } if team as usize == k) {
+                    self.next_decision = self.world.tick;
+                }
+            }
+            self.intents[k] = next;
+        }
     }
 
     pub fn control_grid(&self) -> &ControlGrid {
@@ -834,7 +888,20 @@ impl<S: FrameSink> LiveMatch<S> {
             held_s: self.held_seconds(),
         };
         let rng = self.rng.get(Stream::Decision);
-        let d = decision::decide(&ctx, rng, &mut self.commit, self.world.tick, self.hz);
+        let intent = IntentBonus::new(
+            &self.dec.intent,
+            &self.intents[k],
+            self.phys.pitch.width_m,
+            self.play.teams[k].style.overload_side,
+        );
+        let d = decision::decide_with_intent(
+            &ctx,
+            &intent,
+            rng,
+            &mut self.commit,
+            self.world.tick,
+            self.hz,
+        );
         let chosen = d.chosen;
         let pressure = d.pressure;
         self.stats.decisions[chosen.kind as usize] += 1;

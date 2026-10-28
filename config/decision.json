@@ -71,6 +71,25 @@
     "margin": 0.004,
     "time_s": 0.6
   },
+  "intent": {
+    "period_s": 1.5,
+    "min_hold_s": 1.0,
+    "max_hold_s": 2.0,
+    "commit_margin": 0.0,
+    "weak_zone_gain": 1.0,
+    "ball_gain": 3.0,
+    "style_weight": 0.15,
+    "score_gain": 0.15,
+    "chase_gain": 0.2,
+    "minute_late": 70.0,
+    "late_hold_gain": 0.2,
+    "distance_ref_m": 15.0,
+    "progress_gain": 0.02,
+    "switch_gain": 0.02,
+    "recycle_gain": 0.015,
+    "fast_break_gain": 0.02,
+    "overload_gain": 0.02
+  },
   "lookahead": {
     "gamma_min": 0.4,
     "gamma_max": 0.8,

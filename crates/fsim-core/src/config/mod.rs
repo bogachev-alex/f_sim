@@ -21,7 +21,7 @@ pub use composites::Composites;
 pub use curves::{CurveSpec, CurvesConfig};
 pub use decision::{
     Candidates, Commit, Control, DecisionConfig, Duel, Intent as IntentConfig, PassModel, Pressure,
-    Reaction, Restart, Save, Shot, Softmax, Utility, Xg,
+    Reaction, Restart, RunStyle, RunsConfig, Save, Shot, Softmax, Utility, Xg,
 };
 pub use defense::{Assign, CounterPress, DefenseConfig, Marking, Owner, Press};
 pub use formations::{Formations, Slot};
@@ -30,7 +30,7 @@ pub use physics::PhysicsConfig;
 pub use positioning::{
     AttackShape, DefenseShape, KeeperShape, LineScatter, PhaseTiming, PositioningConfig, Steering,
 };
-pub use roles::{PhaseOffset, Role};
+pub use roles::{PhaseOffset, Role, RunBias};
 pub use sandbox::SandboxConfig;
 pub use scenario::{BallPoint, PossessionChange, Scenario};
 pub use styles::{FinalThird, FullbackRole, OverloadSide, PressTrigger, Style};

@@ -13,6 +13,7 @@ use crate::positioning::lerp;
 use crate::positioning::team::TeamSetup;
 use crate::positioning::{team_to_world, vec_to_team, world_to_team};
 use crate::rng::{MatchRng, Stream};
+use crate::runs::{self, RunsInput, TeamRuns};
 use crate::sink::FrameSink;
 use crate::team_play::{MoveMods, TeamPlay, SLOTS};
 use crate::value::Xt;
@@ -106,6 +107,10 @@ pub struct MatchStats {
     pub pass_calibration: [[u32; 2]; 10],
     pub max_pingpong: u32,
     pub max_stuck_s: f32,
+    /// Рывки без мяча (`REQ-M5-003`): начатые по командам и видам [за спину, наложение,
+    /// открывание] и принятые бегунком мячи.
+    pub runs_started: [[u32; 3]; 2],
+    pub runs_received: [u32; 2],
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -153,6 +158,10 @@ pub struct LiveMatch<S: FrameSink> {
     /// Командные намерения и тики следующего пересчёта.
     intents: [TeamIntent; 2],
     next_intent: [u32; 2],
+    /// Активные и недавние рывки без мяча.
+    runs: [TeamRuns; 2],
+    /// Тик, с которого команде можно начинать новую порцию рывков.
+    next_runs: [u32; 2],
     /// Тик получения мяча текущим владельцем.
     carry_since: u32,
     /// Вид последнего паса (для учёта завершённых передач по видам).
@@ -221,6 +230,8 @@ impl<S: FrameSink> LiveMatch<S> {
             next_decision: 0,
             intents: [TeamIntent::INITIAL; 2],
             next_intent: [0; 2],
+            runs: [TeamRuns::default(), TeamRuns::default()],
+            next_runs: [0; 2],
             carry_since: 0,
             pass_kind: 0,
             pass_bucket: 0,
@@ -353,6 +364,10 @@ impl<S: FrameSink> LiveMatch<S> {
         }
         self.shot = None;
         self.last_touch_team = team;
+        let window = self.secs_to_ticks(self.dec.runs.recent_receive_s);
+        if self.runs[team].received(slot as u8, self.world.tick, window) {
+            self.stats.runs_received[team] += 1;
+        }
         let awareness = self.play.teams[team].skills[slot].awareness;
         let react = lerp(self.dec.reaction.max_s, self.dec.reaction.min_s, awareness);
         self.next_decision = self.world.tick + self.secs_to_ticks(react);
@@ -400,6 +415,7 @@ impl<S: FrameSink> LiveMatch<S> {
         if matches!(self.state, BallState::Carried { .. }) {
             self.resolve_duels();
         }
+        self.update_runs();
         self.update_intents();
         if matches!(self.state, BallState::Carried { .. }) {
             self.maybe_decide();
@@ -423,6 +439,7 @@ impl<S: FrameSink> LiveMatch<S> {
                 self.assign_chasers(&mut mods);
             }
         }
+        self.apply_runs(owner_team, &mut mods);
         for n in 0..PLAYERS {
             if self.stumble[n] > 0 {
                 mods.cap_scale[n] *= 0.3;
@@ -490,6 +507,58 @@ impl<S: FrameSink> LiveMatch<S> {
     /// Текущее командное намерение (`REQ-M5-004`).
     pub fn intent(&self, team: usize) -> &TeamIntent {
         &self.intents[team]
+    }
+
+    /// Активные рывки команды (`REQ-M5-003`).
+    pub fn runs(&self, team: usize) -> &TeamRuns {
+        &self.runs[team]
+    }
+
+    /// Рывки заканчиваются по времени, достижению цели или потере мяча командой.
+    fn update_runs(&mut self) {
+        let owner = self.possession_team();
+        let half = self.phys.pitch.length_m * 0.5;
+        let tick = self.world.tick;
+        let reach = self.dec.runs.reach_m;
+        for k in 0..2 {
+            if owner != k {
+                self.runs[k].clear();
+                continue;
+            }
+            for i in 0..runs::MAX_RUNS {
+                let Some(run) = self.runs[k].active[i] else {
+                    continue;
+                };
+                let n = k * SLOTS + run.slot as usize;
+                let p = world_to_team(k, self.pos(n), half);
+                if p.distance(run.target) <= reach || tick >= run.end_tick {
+                    self.runs[k].finish(i, tick);
+                }
+            }
+        }
+    }
+
+    /// Цель рывка заменяет якорь бегущего и включает спринт. Рывок за спину не выходит за
+    /// линию офсайда дальше `behind_overshoot_m` (настоящее правило — M6).
+    fn apply_runs(&mut self, team: usize, mods: &mut MoveMods) {
+        let half = self.phys.pitch.length_m * 0.5;
+        let opp_line = world_to_team(
+            team,
+            Vec2::new(self.world.teams[1 - team].offside_x, 0.0),
+            half,
+        )
+        .x;
+        for run in self.runs[team].active.iter().flatten() {
+            let mut target = run.target;
+            if run.kind == crate::runs::RunKind::Behind {
+                target.x = target.x.min(opp_line + self.dec.runs.behind_overshoot_m);
+            }
+            let n = team * SLOTS + run.slot as usize;
+            let w = team_to_world(team, target, half);
+            self.world.players.anchor_x[n] = w.x;
+            self.world.players.anchor_y[n] = w.y;
+            mods.urgent[n] = true;
+        }
     }
 
     /// Пересчёт намерений команд, когда истёк `intent.period_s`; смена запускает решение
@@ -922,6 +991,29 @@ impl<S: FrameSink> LiveMatch<S> {
                 pressure,
                 &ctx_snapshot(&mates_pos, &mates_vel, &opp_pos, &opp_vel),
             ),
+        }
+        if !matches!(chosen.kind, Kind::Shot | Kind::Clearance)
+            && self.world.tick >= self.next_runs[k]
+        {
+            let opp_line =
+                world_to_team(k, Vec2::new(self.world.teams[1 - k].offside_x, 0.0), half).x;
+            let inp = RunsInput {
+                cfg: &self.dec.runs,
+                team: &self.play.teams[k],
+                carrier: slot,
+                mates: &mates_pos,
+                opp: &opp_pos,
+                opp_offside_x: opp_line,
+                width_m: self.phys.pitch.width_m,
+                intent: self.intents[k].attack,
+                tick: self.world.tick,
+                hz: self.hz,
+            };
+            let started = runs::consider(&mut self.runs[k], &inp);
+            for (i, n) in started.iter().enumerate() {
+                self.stats.runs_started[k][i] += *n;
+            }
+            self.next_runs[k] = self.world.tick + self.secs_to_ticks(self.dec.runs.min_interval_s);
         }
     }
 

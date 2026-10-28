@@ -11,5 +11,10 @@
   "defense": {
     "dx_m": -4,
     "inward_m": 0
+  },
+  "run_bias": {
+    "behind": 1.3,
+    "overlap": 0.4,
+    "check": 1.1
   }
 }

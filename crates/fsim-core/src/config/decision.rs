@@ -114,6 +114,21 @@ pub struct Commit {
     pub time_s: f32,
 }
 
+/// Один ход вперёд: вес продолжения γ и его горизонт (`docs/03-decisions.md` §4).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lookahead {
+    /// γ от `gamma_min` при слабой и до `gamma_max` при сильной игре пасующего.
+    pub gamma_min: f32,
+    pub gamma_max: f32,
+    /// Ниже этой средней оценки `vision` и `decisions` предвидение выключено.
+    pub min_quality: f32,
+    /// Горизонт прогноза позиций партнёров, с.
+    pub horizon_s: f32,
+    /// Опорная ширина свободного коридора паса, м.
+    pub lane_ref_m: f32,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Control {
@@ -215,6 +230,7 @@ pub struct DecisionConfig {
     pub utility: Utility,
     pub softmax: Softmax,
     pub commit: Commit,
+    pub lookahead: Lookahead,
     pub control: Control,
     pub duel: Duel,
     pub restart: Restart,
@@ -390,6 +406,13 @@ impl DecisionConfig {
         f("softmax.fatigue", s.fatigue, 0.0, 1.0)?;
         f("commit.margin", c.commit.margin, 0.0, 0.1)?;
         f("commit.time_s", c.commit.time_s, 0.0, 5.0)?;
+        let la = &c.lookahead;
+        f("lookahead.gamma_min", la.gamma_min, 0.0, 1.0)?;
+        f("lookahead.gamma_max", la.gamma_max, 0.0, 1.0)?;
+        o("gamma_min", "gamma_max", la.gamma_min, la.gamma_max)?;
+        f("lookahead.min_quality", la.min_quality, 0.0, 1.0)?;
+        f("lookahead.horizon_s", la.horizon_s, 0.0, 2.0)?;
+        f("lookahead.lane_ref_m", la.lane_ref_m, 0.5, 10.0)?;
         let ct = &c.control;
         f("control.reach_m", ct.reach_m, 0.3, 3.0)?;
         f("control.reach_height_m", ct.reach_height_m, 0.3, 3.0)?;

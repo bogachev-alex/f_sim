@@ -13,7 +13,7 @@ pub(super) fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 }
 
 /// Ближайший к линии паса соперник: расстояние до отрезка.
-fn lane_gap(ctx: &Ctx, a: Vec2, b: Vec2) -> f32 {
+pub(super) fn lane_gap(ctx: &Ctx, a: Vec2, b: Vec2) -> f32 {
     ctx.opp_pos
         .iter()
         .map(|&o| dist_to_segment(o, a, b))

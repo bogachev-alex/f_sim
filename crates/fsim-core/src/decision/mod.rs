@@ -4,6 +4,7 @@
 
 mod candidates;
 mod eval;
+mod lookahead;
 mod shot;
 
 pub use eval::{
@@ -179,10 +180,15 @@ pub fn decide(ctx: &Ctx, rng: &mut Rng, commit: &mut Commit, tick: u32, tick_hz:
     }
 
     // Этап 2: точная оценка оставшихся.
+    let gamma = lookahead::gamma(ctx);
     let mut top = [Candidate::EMPTY; 8];
     let mut m = 0;
     for c in all[..keep1].iter_mut() {
         eval::evaluate(ctx, pressure, c);
+        // Один ход вперёд: продолжение возможно только при успешном приёме паса.
+        if gamma > 0.0 {
+            c.u += gamma * c.p * lookahead::second_move(ctx, c);
+        }
         // Прежнее направление ведения получает бонус гистерезиса.
         if c.kind == Kind::Dribble
             && commit.active
@@ -255,10 +261,14 @@ pub fn explain(ctx: &Ctx) -> Vec<(Candidate, PassTerms)> {
     let n = candidates::generate(ctx, pressure, &mut all);
     all[..n].sort_unstable_by(|a, b| b.h.partial_cmp(&a.h).unwrap());
     let keep = (ctx.cfg.candidates.stage1_keep as usize).min(n);
+    let gamma = lookahead::gamma(ctx);
     all[..keep]
         .iter_mut()
         .map(|c| {
             eval::evaluate(ctx, pressure, c);
+            if gamma > 0.0 {
+                c.u += gamma * c.p * lookahead::second_move(ctx, c);
+            }
             let terms = if c.kind.is_pass() {
                 eval::pass_terms(ctx, pressure, c)
             } else {

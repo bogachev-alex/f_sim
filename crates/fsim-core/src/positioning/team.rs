@@ -42,7 +42,11 @@ pub struct TeamSetup {
     /// Эффективные (после кривых) значения 0–1.
     pub concentration: [f32; STARTERS],
     pub work_rate: [f32; STARTERS],
+    /// `off_the_ball` после кривых: частота и качество рывков без мяча.
+    pub off_the_ball: [f32; STARTERS],
     pub teamwork: [f32; STARTERS],
+    /// Веса рывков роли по слотам: [за спину, наложение, открывание].
+    pub run_bias: [[f32; 3]; STARTERS],
     pub skills: [Skills; STARTERS],
     pub mental: [Mental; STARTERS],
     pub cohesion: f32,
@@ -135,6 +139,7 @@ impl TeamSetup {
         let span = (x_front - x_ref).max(1e-3);
 
         let mut shapes = Vec::with_capacity(STARTERS);
+        let mut run_bias = [[1.0; 3]; STARTERS];
         for (i, s) in slots.iter().enumerate() {
             let role_id = match squad {
                 Some(sq) => resolve_role(style, s.pos, &sq.players[i].role).to_string(),
@@ -145,6 +150,11 @@ impl TeamSetup {
                 .get(&role_id)
                 .ok_or_else(|| format!("роль `{role_id}` не найдена"))?;
             let x = s.x * len;
+            run_bias[i] = [
+                role.run_bias.behind,
+                role.run_bias.overlap,
+                role.run_bias.check,
+            ];
             shapes.push(SlotShape {
                 pos: s.pos,
                 group: group_of(s.pos),
@@ -165,6 +175,7 @@ impl TeamSetup {
         }; STARTERS];
         let mut concentration = [0.0; STARTERS];
         let mut work_rate = [0.0; STARTERS];
+        let mut off_the_ball = [0.0; STARTERS];
         let mut teamwork = [0.0; STARTERS];
         let mut skills = [Skills::default(); STARTERS];
         let mut mental = [Mental::default(); STARTERS];
@@ -173,6 +184,8 @@ impl TeamSetup {
             concentration[i] =
                 curves.eval(Attr::concentration, attrs[i][Attr::concentration as usize]);
             work_rate[i] = curves.eval(Attr::work_rate, attrs[i][Attr::work_rate as usize]);
+            off_the_ball[i] =
+                curves.eval(Attr::off_the_ball, attrs[i][Attr::off_the_ball as usize]);
             teamwork[i] = curves.eval(Attr::teamwork, attrs[i][Attr::teamwork as usize]);
             skills[i] = Skills::from_attrs(&attrs[i], &curves, &cfg.composites);
             mental[i] = Mental::from_attrs(&attrs[i], &curves);
@@ -184,7 +197,9 @@ impl TeamSetup {
             body,
             concentration,
             work_rate,
+            off_the_ball,
             teamwork,
+            run_bias,
             skills,
             mental,
             cohesion: cfg.positioning.line.default_cohesion,

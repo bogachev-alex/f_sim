@@ -173,6 +173,64 @@ pub struct Combo {
     pub min_gain_m: f32,
 }
 
+/// Стилевой множитель вида рывка: `base + directness·directness + tempo·tempo`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunStyle {
+    pub base: f32,
+    pub directness: f32,
+    pub tempo: f32,
+}
+
+/// Рывки без мяча (`docs/04-off-ball.md` §4, `REQ-M5-003`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunsConfig {
+    /// Максимум одновременных рывков команды (не больше 3) и новых за одно решение.
+    pub max_active: u32,
+    pub max_new_per_decision: u32,
+    /// Минимальная пауза между порциями новых рывков команды, с.
+    pub min_interval_s: f32,
+    /// Порог оценки, ниже которого рывок не начинается.
+    pub min_score: f32,
+    /// Глубина цели за спину и допустимый заход за линию офсайда, м.
+    pub behind_depth_m: f32,
+    pub behind_overshoot_m: f32,
+    /// Запас, в котором бегунок ещё считается в своей позиции.
+    pub onside_margin_m: f32,
+    /// Прибавка к оценке рывка за спину за глубину слота.
+    pub behind_depth_gain: f32,
+    /// Наложение: вперёд от владельца, ширина и порог «владелец на фланге».
+    pub overlap_ahead_m: f32,
+    pub overlap_width_m: f32,
+    pub overlap_wide_frac: f32,
+    /// Открывание: сколько метров к мячу и при каком давлении/закрытом коридоре.
+    pub check_back_m: f32,
+    pub check_pressure_m: f32,
+    pub check_lane_closed_m: f32,
+    /// Оценка скорости: опорная максимальная скорость и вес отклонения.
+    pub speed_ref_ms: f32,
+    pub speed_gain: f32,
+    /// Вклад `work_rate` в оценку рывка.
+    pub work_rate_gain: f32,
+    /// Бонус вида за командное намерение.
+    pub intent_gain: f32,
+    /// Длительность рывка по видам, с.
+    pub duration_behind_s: f32,
+    pub duration_overlap_s: f32,
+    pub duration_check_s: f32,
+    /// Дистанция, на которой цель рывка считается достигнутой.
+    pub reach_m: f32,
+    /// Окно после конца рывка, в котором приём мяча ещё засчитывается.
+    pub recent_receive_s: f32,
+    /// Отступ цели от бровки, м.
+    pub touchline_margin_m: f32,
+    /// Стилевые множители видов.
+    pub behind_style: RunStyle,
+    pub overlap_style: RunStyle,
+    pub check_style: RunStyle,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Control {
@@ -277,6 +335,7 @@ pub struct DecisionConfig {
     pub intent: Intent,
     pub lookahead: Lookahead,
     pub combo: Combo,
+    pub runs: RunsConfig,
     pub control: Control,
     pub duel: Duel,
     pub restart: Restart,
@@ -485,6 +544,51 @@ impl DecisionConfig {
         f("lookahead.lane_ref_m", la.lane_ref_m, 0.5, 10.0)?;
         f("combo.window_s", c.combo.window_s, 0.2, 5.0)?;
         f("combo.min_gain_m", c.combo.min_gain_m, 0.0, 30.0)?;
+        let rn = &c.runs;
+        check_range(FILE, "runs.max_active", rn.max_active as f64, 1.0, 3.0)?;
+        check_range(
+            FILE,
+            "runs.max_new_per_decision",
+            rn.max_new_per_decision as f64,
+            1.0,
+            3.0,
+        )?;
+        f("runs.min_interval_s", rn.min_interval_s, 0.5, 60.0)?;
+        f("runs.min_score", rn.min_score, 0.0, 10.0)?;
+        f("runs.behind_depth_m", rn.behind_depth_m, 0.0, 40.0)?;
+        f("runs.behind_overshoot_m", rn.behind_overshoot_m, 0.0, 40.0)?;
+        f("runs.onside_margin_m", rn.onside_margin_m, 0.0, 5.0)?;
+        f("runs.behind_depth_gain", rn.behind_depth_gain, 0.0, 5.0)?;
+        f("runs.overlap_ahead_m", rn.overlap_ahead_m, 0.0, 40.0)?;
+        f("runs.overlap_width_m", rn.overlap_width_m, 0.0, 20.0)?;
+        f("runs.overlap_wide_frac", rn.overlap_wide_frac, 0.0, 0.5)?;
+        f("runs.check_back_m", rn.check_back_m, 0.0, 30.0)?;
+        f("runs.check_pressure_m", rn.check_pressure_m, 0.5, 20.0)?;
+        f(
+            "runs.check_lane_closed_m",
+            rn.check_lane_closed_m,
+            0.0,
+            20.0,
+        )?;
+        f("runs.speed_ref_ms", rn.speed_ref_ms, 1.0, 12.0)?;
+        f("runs.speed_gain", rn.speed_gain, 0.0, 2.0)?;
+        f("runs.work_rate_gain", rn.work_rate_gain, 0.0, 2.0)?;
+        f("runs.intent_gain", rn.intent_gain, 0.0, 1.0)?;
+        f("runs.duration_behind_s", rn.duration_behind_s, 0.5, 15.0)?;
+        f("runs.duration_overlap_s", rn.duration_overlap_s, 0.5, 15.0)?;
+        f("runs.duration_check_s", rn.duration_check_s, 0.5, 15.0)?;
+        f("runs.reach_m", rn.reach_m, 0.2, 5.0)?;
+        f("runs.recent_receive_s", rn.recent_receive_s, 0.0, 5.0)?;
+        f("runs.touchline_margin_m", rn.touchline_margin_m, 0.0, 10.0)?;
+        for (name, s) in [
+            ("behind_style", &rn.behind_style),
+            ("overlap_style", &rn.overlap_style),
+            ("check_style", &rn.check_style),
+        ] {
+            f(&format!("runs.{name}.base"), s.base, 0.0, 5.0)?;
+            f(&format!("runs.{name}.directness"), s.directness, -2.0, 2.0)?;
+            f(&format!("runs.{name}.tempo"), s.tempo, -2.0, 2.0)?;
+        }
         let ct = &c.control;
         f("control.reach_m", ct.reach_m, 0.3, 3.0)?;
         f("control.reach_height_m", ct.reach_height_m, 0.3, 3.0)?;

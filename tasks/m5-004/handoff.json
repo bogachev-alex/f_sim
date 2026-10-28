@@ -1,0 +1,57 @@
+{
+  "task": "m5-004",
+  "status": "done",
+  "summary": "Added runs.rs (+runs/eval.rs): RunKind/Run/TeamRuns, consider() on carrier decisions scoring Behind/Overlap/Check from off_the_ball, anticipation, work_rate, role run_bias, style directness/tempo and team intent; offside-controlled Behind targets, anchor override + sprint, expiry/receive counters. RunsConfig in decision.json with range checks; role run_bias JSON; CLI prints \"рывки\". Tests new_runs.rs pass. Golden match hash updated. 90-min seed-1: 0.33 s. Printed: рывки A: за спину 227, наложение 32, открывание 123, получено 12; рывки B: 215, 21, 105, 18.",
+  "commit": "3a3150a",
+  "branch": "feat/m5-004",
+  "files": [
+    "config/decision.json",
+    "config/roles/classic_winger.json",
+    "config/roles/deep_lying_forward.json",
+    "config/roles/false_nine.json",
+    "config/roles/inverted_winger.json",
+    "config/roles/line_striker.json",
+    "config/roles/overlapping_fb.json",
+    "config/roles/shadow_striker.json",
+    "config/roles/target_man.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/decision.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/roles.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/positioning/team.rs",
+    "crates/fsim-core/src/runs.rs",
+    "crates/fsim-core/src/runs/eval.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_runs.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M5-003",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -p fsim-core --test new_runs",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Run evaluation split into crates/fsim-core/src/runs/eval.rs to keep both new files under 250 lines; this extra file is outside the brief allow list."
+  ]
+}

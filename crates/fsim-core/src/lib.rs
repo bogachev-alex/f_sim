@@ -17,9 +17,12 @@ pub mod physics;
 pub mod pitch_control;
 pub mod positioning;
 pub mod rng;
+pub mod runs;
 pub mod scenario_sim;
 pub mod sink;
 pub mod skills;
 pub mod team_play;
 pub mod value;
 pub mod world;
+
+pub use runs::{Run, RunKind, TeamRuns};

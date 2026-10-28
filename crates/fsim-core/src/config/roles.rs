@@ -12,6 +12,32 @@ pub struct PhaseOffset {
     pub inward_m: f32,
 }
 
+/// Веса видов рывков роли (`docs/04-off-ball.md` §4): множители оценки рывка.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunBias {
+    #[serde(default = "one")]
+    pub behind: f32,
+    #[serde(default = "one")]
+    pub overlap: f32,
+    #[serde(default = "one")]
+    pub check: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Default for RunBias {
+    fn default() -> Self {
+        RunBias {
+            behind: 1.0,
+            overlap: 1.0,
+            check: 1.0,
+        }
+    }
+}
+
 /// Роль игрока (`docs/01-data-model.md` §4). Параметры рывков, бонусы полезности и
 /// обязанности в обороне добавятся на этапах M3–M5.
 #[derive(Debug, Clone, Deserialize)]
@@ -22,6 +48,8 @@ pub struct Role {
     pub description: String,
     pub attack: PhaseOffset,
     pub defense: PhaseOffset,
+    #[serde(default)]
+    pub run_bias: RunBias,
 }
 
 /// Предел смещения роли: больше уже не роль, а другая позиция.
@@ -51,6 +79,14 @@ impl Role {
                 -MAX_OFFSET_M,
                 MAX_OFFSET_M,
             )?;
+        }
+        let b = r.run_bias;
+        for (n, v) in [
+            ("behind", b.behind),
+            ("overlap", b.overlap),
+            ("check", b.check),
+        ] {
+            check_range(file, &format!("run_bias.{n}"), v as f64, 0.0, 2.0)?;
         }
         Ok(r)
     }

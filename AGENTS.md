@@ -11,7 +11,7 @@ Football-match engine: Rust workspace + TypeScript viewer. Written for autonomou
 1. Your task is `tasks/<id>/brief.md`. Read it first; it lists goal, files, requirement ids, `allow` globs, acceptance. Do exactly that.
 2. Edit only what the brief needs. No drive-by refactors, renames, or reformatting.
 3. Check with the `verify` tool: `fast` (add `crate`) while working, `full` once at the end. Do not run raw `cargo`/`just` for checks.
-4. Finish with exactly one `handoff` call (it validates, commits on your branch, writes `tasks/<id>/handoff.json`). Then reply in at most 5 lines.
+4. Finish with exactly one `handoff` call (it validates, commits on your branch, writes `tasks/<id>/handoff.json`). The handoff `summary` must be at most 600 characters. Then reply in at most 5 lines.
 5. Unsure, or the brief needs a dependency, a protected file, or a spec change: call `handoff` with `status: blocked` and put the question in `questions`. Do not guess.
 
 ## Rules (MUST)

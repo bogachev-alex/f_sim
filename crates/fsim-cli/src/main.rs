@@ -299,6 +299,16 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     println!("    провалы: перехват {}, плохой приём партнёра {}, плохой приём соперника {}, за линию {}", f[0], f[1], f[2], f[3]);
                 }
             }
+            let dyn_state = m.dynamics();
+            for k in 0..2 {
+                println!(
+                    "динамика {}: усталость сред. {:.2}, мораль {:.2}, уверенность {:.2}",
+                    ["A", "B"][k],
+                    dyn_state.mean_outfield_fatigue(k),
+                    dyn_state.morale[k],
+                    dyn_state.mean_confidence(k)
+                );
+            }
         }
         Cmd::GenSquads {
             seed,

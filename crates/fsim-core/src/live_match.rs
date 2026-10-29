@@ -3,9 +3,10 @@
 //! сейвов (M4b), стандартов, судьи и усталости (M6).
 
 use crate::arrival::time_to_reach;
-use crate::config::{Config, DecisionConfig, PhysicsConfig};
+use crate::config::{Config, DecisionConfig, DynamicsConfig, PhysicsConfig};
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
 use crate::defense::{DUTY_CHASE, DUTY_RECEIVE};
+use crate::dynamics::Dynamics;
 use crate::intent::{self, IntentInput, TeamIntent};
 use crate::physics::ball::{BallEnv, BallModel};
 use crate::pitch_control::ControlGrid;
@@ -117,6 +118,8 @@ pub struct MatchStats {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ShotInfo {
     pub team: u8,
+    /// Слот бьющего в команде.
+    pub slot: u8,
     pub xg: f32,
 }
 
@@ -150,6 +153,8 @@ pub struct LiveMatch<S: FrameSink> {
     env: BallEnv,
     phys: PhysicsConfig,
     dec: DecisionConfig,
+    dyn_cfg: DynamicsConfig,
+    dynamics: Dynamics,
     rng: MatchRng,
     sink: S,
     dt: f32,
@@ -195,6 +200,13 @@ impl<S: FrameSink> LiveMatch<S> {
     pub fn new(seed: u64, cfg: &Config, teams: [TeamSetup; 2], sink: S) -> Self {
         let mut play = TeamPlay::new(cfg, teams);
         play.offside_clamp = true;
+        let mut rng = MatchRng::new(seed);
+        let dynamics = Dynamics::new(
+            &play.teams,
+            &cfg.dynamics,
+            rng.get(Stream::Init),
+            cfg.physics.time.tick_hz,
+        );
         let mut m = LiveMatch {
             world: World::new(play.bodies()),
             state: BallState::Dead {
@@ -225,7 +237,9 @@ impl<S: FrameSink> LiveMatch<S> {
             env: BallEnv::default(),
             phys: cfg.physics.clone(),
             dec: cfg.decision.clone(),
-            rng: MatchRng::new(seed),
+            dyn_cfg: cfg.dynamics.clone(),
+            dynamics,
+            rng,
             sink,
             dt: cfg.physics.dt(),
             hz: cfg.physics.time.tick_hz,
@@ -250,6 +264,8 @@ impl<S: FrameSink> LiveMatch<S> {
             prev_ball: Vec3::ZERO,
             dead_point: Vec2::ZERO,
         };
+        m.dynamics
+            .refresh_due(0, &mut m.play.teams, &mut m.world.body, &m.dyn_cfg);
         m.kickoff(0, true);
         m.sync_ball_flags();
         let t = m.world.tick;
@@ -387,6 +403,16 @@ impl<S: FrameSink> LiveMatch<S> {
     /// Один физический тик.
     pub fn step(&mut self) {
         self.prev_ball = self.world.ball_pos;
+        let paused = matches!(self.state, BallState::Dead { .. });
+        self.dynamics
+            .update(&self.world, paused, &self.dyn_cfg, self.dt);
+        self.dynamics.decay(&self.dyn_cfg, self.dt);
+        self.dynamics.refresh_due(
+            self.world.tick,
+            &mut self.play.teams,
+            &mut self.world.body,
+            &self.dyn_cfg,
+        );
         match self.state {
             BallState::Carried { .. } | BallState::Dead { .. } => {}
             _ => {
@@ -659,6 +685,11 @@ impl<S: FrameSink> LiveMatch<S> {
                 if self.shot.is_some_and(|sh| sh.team as usize == scorer) {
                     self.stats.shots_on_target[scorer] += 1;
                 }
+                let scorer_slot = self.shot.map(|sh| sh.slot as usize);
+                self.dynamics.on_goal(scorer, scorer_slot, &self.dyn_cfg);
+                self.dynamics.on_conceded(1 - scorer, &self.dyn_cfg);
+                self.refresh_team(0);
+                self.refresh_team(1);
                 self.shot = None;
                 self.kickoff(1 - scorer, false);
                 return;
@@ -774,6 +805,10 @@ impl<S: FrameSink> LiveMatch<S> {
                         self.stats.pass_completed[self.pass_kind as usize] += 1;
                         self.stats.pass_calibration[self.pass_bucket as usize][1] += 1;
                         self.track_pingpong(kicker.unwrap_or(0), n);
+                        let ks = kicker.unwrap_or(0) % SLOTS;
+                        self.dynamics.on_pass_completed(k, ks, slot, &self.dyn_cfg);
+                        self.refresh_actor(k, ks);
+                        self.refresh_actor(k, slot);
                         self.last_completed = Some(CompletedPass {
                             team: k as u8,
                             from: kicker.unwrap_or(0) as u8,
@@ -785,6 +820,9 @@ impl<S: FrameSink> LiveMatch<S> {
                         self.stats.interceptions[team] += 1;
                         self.log(|| format!("перехват команда {team} игрок {slot}"));
                         self.stats.pass_fail[self.pass_kind as usize][0] += 1;
+                        let ks = kicker.unwrap_or(0) % SLOTS;
+                        self.dynamics.on_pass_lost(k, ks, &self.dyn_cfg);
+                        self.refresh_actor(k, ks);
                         if self.trace_interceptions {
                             self.interception_log.push((
                                 self.pass_kind,
@@ -808,6 +846,12 @@ impl<S: FrameSink> LiveMatch<S> {
                 if Some(n) != kicker {
                     let reason = if k == team { 1 } else { 2 };
                     self.stats.pass_fail[self.pass_kind as usize][reason] += 1;
+                    if k == team {
+                        self.dynamics.on_bad_touch(team, slot, &self.dyn_cfg);
+                        self.dynamics
+                            .on_pass_lost(k, kicker.unwrap_or(0) % SLOTS, &self.dyn_cfg);
+                        self.refresh_actor(team, slot);
+                    }
                 }
             }
             // Неудачный приём: мяч отскакивает в случайную сторону.
@@ -862,6 +906,11 @@ impl<S: FrameSink> LiveMatch<S> {
             let won = self.rng.get(Stream::Duels).next_f32() < sigmoid(x);
             if won {
                 self.stats.tackles_won[1 - team] += 1;
+                self.dynamics.on_tackle_won(1 - team, j, &self.dyn_cfg);
+                self.dynamics
+                    .on_tackle_lost(team, slot as usize, &self.dyn_cfg);
+                self.refresh_actor(1 - team, j);
+                self.refresh_actor(team, slot as usize);
                 let takes = self.rng.get(Stream::Duels).next_f32() < duel.win_possession_share;
                 if takes {
                     self.acquire(n);
@@ -877,6 +926,8 @@ impl<S: FrameSink> LiveMatch<S> {
                 }
             } else {
                 self.stats.tackles_failed[1 - team] += 1;
+                self.dynamics.on_tackle_lost(1 - team, j, &self.dyn_cfg);
+                self.refresh_actor(1 - team, j);
                 self.stumble[n] = self.secs_to_ticks(duel.stumble_s);
                 self.duel_cd[n] = self.secs_to_ticks(duel.cooldown_s);
             }
@@ -933,6 +984,39 @@ impl<S: FrameSink> LiveMatch<S> {
         Some(decision::explain(&ctx))
     }
 
+    /// Пересчитать эффективные навыки одного игрока после события динамики.
+    fn refresh_actor(&mut self, team: usize, slot: usize) {
+        self.dynamics.refresh_player(
+            team,
+            slot,
+            &mut self.play.teams[team],
+            &mut self.world.body,
+            &self.dyn_cfg,
+        );
+    }
+
+    /// Пересчитать эффективные навыки всей команды после командного события.
+    fn refresh_team(&mut self, team: usize) {
+        self.dynamics.apply_effective(
+            team,
+            &mut self.play.teams[team],
+            &mut self.world.body,
+            &self.dyn_cfg,
+        );
+    }
+
+    /// Текущая динамика матча (для CLI и отладки).
+    pub fn dynamics(&self) -> &Dynamics {
+        &self.dynamics
+    }
+
+    /// Восстановление в перерыве/паузе: задел для m6-002.
+    pub fn recover(&mut self, seconds: f32) {
+        self.dynamics.recover(seconds, &self.dyn_cfg);
+        self.refresh_team(0);
+        self.refresh_team(1);
+    }
+
     #[inline(never)]
     fn maybe_decide(&mut self) {
         let BallState::Carried { team, slot } = self.state else {
@@ -967,11 +1051,15 @@ impl<S: FrameSink> LiveMatch<S> {
             held_s: self.held_seconds(),
         };
         let rng = self.rng.get(Stream::Decision);
+        let morale = self.dynamics.morale[k];
+        let fatigue = self.dynamics.fatigue[k * SLOTS + slot];
         let intent = IntentBonus::new(
             &self.dec.intent,
             &self.intents[k],
             self.phys.pitch.width_m,
             self.play.teams[k].style.overload_side,
+            morale,
+            fatigue,
         );
         let d = decision::decide_with_intent(
             &ctx,
@@ -1044,10 +1132,15 @@ impl<S: FrameSink> LiveMatch<S> {
         if roll >= p {
             return; // вратарь не достал: мяч летит дальше к воротам
         }
-        let shooter = self.shot.map_or(0, |sh| sh.team as usize);
+        let (shooter, shooter_slot) = self
+            .shot
+            .map_or((0, 0), |sh| (sh.team as usize, sh.slot as usize));
         self.stats.saves[team] += 1;
         self.log(|| format!("СЕЙВ вратарь команды {team}"));
         self.stats.shots_on_target[shooter] += 1;
+        self.dynamics
+            .on_shot_on_target(shooter, shooter_slot, &self.dyn_cfg);
+        self.refresh_actor(shooter, shooter_slot);
         if catch_roll < sv.catch_share {
             self.acquire(gk);
         } else {
@@ -1117,6 +1210,7 @@ impl<S: FrameSink> LiveMatch<S> {
         };
         self.shot = Some(ShotInfo {
             team: k as u8,
+            slot: slot as u8,
             xg: c.p,
         });
         self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);

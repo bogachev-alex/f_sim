@@ -1,0 +1,49 @@
+{
+  "default_temperature_c": 15.0,
+  "temperature_ref_c": 15.0,
+  "temperature_gain": 0.02,
+  "default_stakes": 0.5,
+  "fatigue": {
+    "base_per_s": 0.0001,
+    "k_speed": 0.0002,
+    "k_sprint": 0.0005,
+    "sprint_frac": 0.85,
+    "stamina_gain": 0.5,
+    "fitness_gain": 0.3,
+    "recovery_per_s": 0.0005,
+    "recovery_gain": 0.5,
+    "max_drop": 0.3,
+    "shape": 1.5,
+    "tech_drop": 0.1,
+    "concentration_drop": 0.25
+  },
+  "confidence": {
+    "start": 0.5,
+    "conf_gain": 0.12,
+    "pass_ok_gain": 0.004,
+    "pass_lost_loss": 0.01,
+    "tackle_won_gain": 0.008,
+    "tackle_lost_loss": 0.008,
+    "shot_on_target_gain": 0.02,
+    "goal_gain": 0.06,
+    "conceded_loss": 0.04,
+    "keeper_conceded_loss": 0.06,
+    "bad_touch_loss": 0.012,
+    "decay_per_s": 0.0002,
+    "pressure_swing": 0.8
+  },
+  "morale": {
+    "start": 0.5,
+    "goal_gain": 0.06,
+    "conceded_loss": 0.06,
+    "k_lead": 0.6,
+    "decay_per_s": 0.00005
+  },
+  "form": {
+    "sd_base": 0.06,
+    "consistency_gain": 0.6,
+    "stakes_gain": 0.06,
+    "min": 0.85,
+    "max": 1.15
+  }
+}

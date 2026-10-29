@@ -21,6 +21,10 @@ pub struct IntentBonus {
     width: f32,
     ref_m: f32,
     overload_channel: usize,
+    /// Мораль владеющей команды для softmax; `None` — взять из конфига решений.
+    pub morale: Option<f32>,
+    /// Усталость владельца мяча для softmax; `None` — взять из конфига решений.
+    pub fatigue: Option<f32>,
 }
 
 impl IntentBonus {
@@ -35,9 +39,18 @@ impl IntentBonus {
         width: 1.0,
         ref_m: 1.0,
         overload_channel: CENTRE,
+        morale: None,
+        fatigue: None,
     };
 
-    pub fn new(cfg: &IntentConfig, intent: &TeamIntent, width: f32, side: OverloadSide) -> Self {
+    pub fn new(
+        cfg: &IntentConfig,
+        intent: &TeamIntent,
+        width: f32,
+        side: OverloadSide,
+        morale: f32,
+        fatigue: f32,
+    ) -> Self {
         let overload_channel = match side {
             OverloadSide::Left => LEFT,
             OverloadSide::Center => CENTRE,
@@ -54,6 +67,8 @@ impl IntentBonus {
             width: width.max(f32::EPSILON),
             ref_m: cfg.distance_ref_m.max(f32::EPSILON),
             overload_channel,
+            morale: Some(morale),
+            fatigue: Some(fatigue),
         }
     }
 

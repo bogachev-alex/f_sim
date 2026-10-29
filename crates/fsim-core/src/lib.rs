@@ -8,6 +8,7 @@ pub mod curves;
 pub mod data;
 pub mod decision;
 pub mod defense;
+pub mod dynamics;
 pub mod embedded;
 pub mod intent;
 pub mod live_match;

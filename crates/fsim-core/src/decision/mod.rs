@@ -226,10 +226,12 @@ pub fn decide_with_intent(
     // усталости и давлении на нервном игроке.
     let mental = &ctx.team.mental[ctx.me];
     let s = &cfg.softmax;
+    let morale = intent.morale.unwrap_or(s.morale);
+    let fatigue = intent.fatigue.unwrap_or(s.fatigue);
     let t = (s.base
         + s.k_decisions * (1.0 - mental.decisions)
-        + s.k_morale * (0.5 - s.morale)
-        + s.k_fatigue * s.fatigue
+        + s.k_morale * (0.5 - morale)
+        + s.k_fatigue * fatigue
         + s.k_pressure * pressure * (1.0 - mental.composure))
         .max(s.base * 0.25);
     let best = top[0].u;

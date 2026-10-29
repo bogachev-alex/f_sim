@@ -7,6 +7,7 @@ use crate::config::{
 };
 use crate::curves::CurveSet;
 use crate::data::{Position, Squad, STARTERS};
+use crate::dynamics::DynAttrs;
 use crate::physics::body::BodyParams;
 use crate::skills::{Mental, Skills};
 
@@ -49,6 +50,8 @@ pub struct TeamSetup {
     pub run_bias: [[f32; 3]; STARTERS],
     pub skills: [Skills; STARTERS],
     pub mental: [Mental; STARTERS],
+    /// Дополнительные атрибуты динамики после кривых: усталость, форма, лидерство.
+    pub dyn_attrs: [DynAttrs; STARTERS],
     pub cohesion: f32,
     pub familiarity: f32,
 }
@@ -179,6 +182,7 @@ impl TeamSetup {
         let mut teamwork = [0.0; STARTERS];
         let mut skills = [Skills::default(); STARTERS];
         let mut mental = [Mental::default(); STARTERS];
+        let mut dyn_attrs = [DynAttrs::default(); STARTERS];
         for i in 0..STARTERS {
             body[i] = BodyParams::from_attrs(&attrs[i], &curves, &cfg.physics);
             concentration[i] =
@@ -189,6 +193,16 @@ impl TeamSetup {
             teamwork[i] = curves.eval(Attr::teamwork, attrs[i][Attr::teamwork as usize]);
             skills[i] = Skills::from_attrs(&attrs[i], &curves, &cfg.composites);
             mental[i] = Mental::from_attrs(&attrs[i], &curves);
+            let e = |a: Attr| curves.eval(a, attrs[i][a as usize]);
+            dyn_attrs[i] = DynAttrs {
+                stamina: e(Attr::stamina),
+                natural_fitness: e(Attr::natural_fitness),
+                recovery: e(Attr::recovery),
+                consistency: e(Attr::consistency),
+                big_matches: e(Attr::big_matches),
+                pressure_handling: e(Attr::pressure_handling),
+                leadership: e(Attr::leadership),
+            };
         }
         Ok(TeamSetup {
             style: style.clone(),
@@ -202,6 +216,7 @@ impl TeamSetup {
             run_bias,
             skills,
             mental,
+            dyn_attrs,
             cohesion: cfg.positioning.line.default_cohesion,
             familiarity: cfg.positioning.line.default_familiarity,
         })

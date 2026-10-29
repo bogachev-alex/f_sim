@@ -1,0 +1,50 @@
+{
+  "task": "m6-001",
+  "status": "done",
+  "summary": "Added dynamics module (fatigue, confidence, morale, day form) with config/dynamics.json registered in Config and embedded. TeamSetup carries DynAttrs; LiveMatch updates state per tick, recovers in pauses, refreshes effective skills/body once a game minute and on events, and feeds morale/fatigue into softmax via IntentBonus. Six new tests pass; full verify green. 90-min seed-1 release: 0.33 s. CLI: \"динамика A: усталость сред. 0.49, мораль 0.13, уверенность 0.07\"; \"динамика B: усталость сред. 0.54, мораль 1.00, уверенность 0.44\". GOLDEN_MATCH updated.",
+  "commit": "462618f",
+  "branch": "feat/m6-001",
+  "files": [
+    "config/dynamics.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/dynamics.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/decision/intent.rs",
+    "crates/fsim-core/src/decision/mod.rs",
+    "crates/fsim-core/src/dynamics/mod.rs",
+    "crates/fsim-core/src/dynamics/model.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/positioning/team.rs",
+    "crates/fsim-core/src/skills.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_dynamics.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-001",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -p fsim-core --test new_dynamics",
+      "ok": true
+    },
+    {
+      "cmd": "/usr/bin/time target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

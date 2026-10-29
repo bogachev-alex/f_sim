@@ -82,3 +82,45 @@ impl Mental {
         }
     }
 }
+
+fn clamp01(x: f32) -> f32 {
+    x.clamp(0.0, 1.0)
+}
+
+impl Skills {
+    /// Все навыки, умноженные на общий модификатор и обрезанные по 0–1.
+    pub fn scaled(self, m: f32) -> Skills {
+        Skills {
+            short_pass: clamp01(self.short_pass * m),
+            long_pass: clamp01(self.long_pass * m),
+            cross: clamp01(self.cross * m),
+            control: clamp01(self.control * m),
+            dribble: clamp01(self.dribble * m),
+            finish: clamp01(self.finish * m),
+            long_shot: clamp01(self.long_shot * m),
+            tackle: clamp01(self.tackle * m),
+            aerial: clamp01(self.aerial * m),
+            shield: clamp01(self.shield * m),
+            awareness: clamp01(self.awareness * m),
+            press_resist: clamp01(self.press_resist * m),
+            gk_shot_stop: clamp01(self.gk_shot_stop * m),
+        }
+    }
+}
+
+impl Mental {
+    /// Все ментальные значения, умноженные на общий модификатор и обрезанные по 0–1.
+    pub fn scaled(self, m: f32) -> Mental {
+        Mental {
+            vision: clamp01(self.vision * m),
+            decisions: clamp01(self.decisions * m),
+            composure: clamp01(self.composure * m),
+            anticipation: clamp01(self.anticipation * m),
+            aggression: clamp01(self.aggression * m),
+            bravery: clamp01(self.bravery * m),
+            flair: clamp01(self.flair * m),
+            balance: clamp01(self.balance * m),
+            strength: clamp01(self.strength * m),
+        }
+    }
+}

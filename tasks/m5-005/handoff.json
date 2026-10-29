@@ -1,0 +1,8 @@
+{
+  "task": "m5-005",
+  "status": "done",
+  "summary": "Debug block in FrameLayout (intents, top-4 candidates, runs); viewer layers for candidates, runs and intent. Handoff written by Claude after a DSH transport error; verified with just check.",
+  "branch": "feat/m5-005",
+  "reqs": [{ "id": "REQ-M5-005", "status": "ok" }],
+  "ran": [{ "cmd": "just check", "ok": true }]
+}

@@ -40,10 +40,59 @@ export interface BallState {
   actor: number;
 }
 
+/** Кандидат решения: вид по `CANDIDATE_KIND_NAMES`, адресат (общий индекс или 255), точка и оценки. */
+export interface CandidateSnap {
+  kind: number;
+  slot: number;
+  x: number;
+  y: number;
+  u: number;
+  p: number;
+}
+
+/** Активный рывок: бегунок (общий индекс или 255), вид по `RUN_KIND_NAMES`, цель в мире. */
+export interface RunSnap {
+  slot: number;
+  kind: number;
+  x: number;
+  y: number;
+}
+
+/** Отладочный блок: намерения, последнее решение и рывки. */
+export interface DebugSnap {
+  intents: { attack: number; defence: number }[];
+  decTick: number;
+  decTeam: number;
+  decChosen: number;
+  candidates: CandidateSnap[];
+  runs: RunSnap[][];
+}
+
+const DEBUG_CANDIDATES = 4;
+const DEBUG_RUNS = 3;
+const CANDIDATE_FIELDS = 6;
+const RUN_FIELDS = 4;
+
+function emptyDebug(): DebugSnap {
+  return {
+    intents: [0, 1].map(() => ({ attack: -1, defence: -1 })),
+    decTick: -1,
+    decTeam: -1,
+    decChosen: -1,
+    candidates: Array.from({ length: DEBUG_CANDIDATES }, () => ({
+      kind: -1, slot: 255, x: 0, y: 0, u: 0, p: 0,
+    })),
+    runs: [0, 1].map(() =>
+      Array.from({ length: DEBUG_RUNS }, () => ({ slot: 255, kind: -1, x: 0, y: 0 })),
+    ),
+  };
+}
+
 export interface Snapshot {
   players: PlayerState[];
   teams: TeamSnap[];
   ball: BallState;
+  debug: DebugSnap;
 }
 
 export function emptySnapshot(players: number): Snapshot {
@@ -53,6 +102,7 @@ export function emptySnapshot(players: number): Snapshot {
     })),
     teams: [0, 1].map(() => ({ attackW: 0, lineX: 0, offsideX: 0, hasBall: false })),
     ball: { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, mode: 0, actor: 255 },
+    debug: emptyDebug(),
   };
 }
 
@@ -178,7 +228,45 @@ export class FrameStore {
     ball.vz = a[o + 5]! + (b[o + 5]! - a[o + 5]!) * u;
     ball.mode = b[o + 6]!;
     ball.actor = b[o + 7]!;
+    this.sampleDebug(b, out.debug);
     return true;
+  }
+
+  /** Отладочный блок берётся из последнего кадра (`b`): интерполяции у него нет. */
+  private sampleDebug(b: Float32Array, d: DebugSnap): void {
+    const base = this.layout.debug_offset;
+    if (base === undefined) return;
+    for (let team = 0; team < 2; team++) {
+      const i = base + team * 2;
+      d.intents[team]!.attack = b[i]!;
+      d.intents[team]!.defence = b[i + 1]!;
+    }
+    const dec = base + 4;
+    d.decTick = b[dec]!;
+    d.decTeam = b[dec + 1]!;
+    d.decChosen = b[dec + 2]!;
+    const cand = dec + 3;
+    for (let i = 0; i < DEBUG_CANDIDATES; i++) {
+      const o = cand + i * CANDIDATE_FIELDS;
+      const c = d.candidates[i]!;
+      c.kind = b[o]!;
+      c.slot = b[o + 1]!;
+      c.x = b[o + 2]!;
+      c.y = b[o + 3]!;
+      c.u = b[o + 4]!;
+      c.p = b[o + 5]!;
+    }
+    const runs = cand + DEBUG_CANDIDATES * CANDIDATE_FIELDS;
+    for (let team = 0; team < 2; team++) {
+      for (let i = 0; i < DEBUG_RUNS; i++) {
+        const o = runs + (team * DEBUG_RUNS + i) * RUN_FIELDS;
+        const r = d.runs[team]![i]!;
+        r.slot = b[o]!;
+        r.kind = b[o + 1]!;
+        r.x = b[o + 2]!;
+        r.y = b[o + 3]!;
+      }
+    }
   }
 
   /** Позиции игрока за последние `ticks` тиков до `now` для следов: плоский массив x, y. */

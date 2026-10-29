@@ -4,7 +4,8 @@ import type { CameraMode } from "./camera";
 import { SPEEDS } from "./playback";
 import type { NewMatch } from "./protocol";
 
-type LayerKey = "trails" | "targets" | "numbers" | "anchors" | "lines" | "hull" | "duties";
+type LayerKey = "trails" | "targets" | "numbers" | "anchors" | "lines" | "hull" | "duties" |
+  "candidates" | "runs" | "intent";
 
 const LAYERS: { key: LayerKey; label: string; title: string; on: boolean }[] = [
   { key: "numbers", label: "Номера", title: "Номера игроков", on: true },
@@ -12,6 +13,9 @@ const LAYERS: { key: LayerKey; label: string; title: string; on: boolean }[] = [
   { key: "lines", label: "Линии", title: "Линия обороны (сплошная) и офсайда (штриховая)", on: false },
   { key: "hull", label: "Контур", title: "Контур формы: выпуклая оболочка полевых игроков", on: false },
   { key: "duties", label: "Оборона", title: "Роли в обороне: П прессинг, Т тень, С страховка, О опека, К контрпрессинг, М владелец", on: false },
+  { key: "candidates", label: "Кандидаты", title: "Топ-4 кандидата решения владельца: полезность и выбор", on: false },
+  { key: "runs", label: "Рывки", title: "Активные рывки: за спину, наложение, открывание", on: false },
+  { key: "intent", label: "Намерение", title: "Текущее атакующее и оборонительное намерение команд", on: false },
   { key: "trails", label: "Следы", title: "Следы за последние секунды", on: false },
   { key: "targets", label: "Цели", title: "Цели движения игроков", on: false },
 ];

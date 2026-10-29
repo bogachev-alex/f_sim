@@ -128,6 +128,9 @@ pub struct LiveMatch<S: FrameSink> {
     pub stats: MatchStats,
     /// Последнее решение владельца мяча (для отладки и тестов).
     pub last_decision: Option<Decision>,
+    /// Тик и команда последнего решения (для отладочного блока визуализатора).
+    pub decision_tick: u32,
+    pub decision_team: u8,
     /// Включает журнал перехватов (аллоцирует; только для отладки): вид паса, расстояние от
     /// точки удара, время полёта и высота мяча в момент перехвата.
     pub trace_interceptions: bool,
@@ -202,6 +205,8 @@ impl<S: FrameSink> LiveMatch<S> {
             shot: None,
             stats: MatchStats::default(),
             last_decision: None,
+            decision_tick: 0,
+            decision_team: 0,
             trace_interceptions: false,
             trace_events: false,
             event_log: Vec::new(),
@@ -512,6 +517,11 @@ impl<S: FrameSink> LiveMatch<S> {
     /// Активные рывки команды (`REQ-M5-003`).
     pub fn runs(&self, team: usize) -> &TeamRuns {
         &self.runs[team]
+    }
+
+    /// Половина длины поля, м: перевод координат команды в мировые для отладки.
+    pub fn half_len(&self) -> f32 {
+        self.phys.pitch.length_m * 0.5
     }
 
     /// Рывки заканчиваются по времени, достижению цели или потере мяча командой.
@@ -975,6 +985,8 @@ impl<S: FrameSink> LiveMatch<S> {
         let pressure = d.pressure;
         self.stats.decisions[chosen.kind as usize] += 1;
         self.last_decision = Some(d);
+        self.decision_tick = self.world.tick;
+        self.decision_team = k as u8;
         self.next_decision = self.world.tick + self.secs_to_ticks(self.dec.period_s);
         match chosen.kind {
             Kind::Dribble => {

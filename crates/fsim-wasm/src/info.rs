@@ -3,6 +3,7 @@
 use fsim_core::config::{Config, Slot};
 use fsim_core::data::Squad;
 use fsim_core::physics::body::BodyParams;
+use fsim_core::runs::MAX_RUNS;
 use fsim_core::world::PLAYERS;
 use serde::Serialize;
 use ts_rs::TS;
@@ -15,10 +16,34 @@ pub const TEAM_FIELDS: u32 = 4;
 /// Числа мяча в кадре: `x, y, z, vx, vy, vz, mode, actor` (режим мяча и игрок, 255 если нет).
 pub const BALL_FIELDS: u32 = 8;
 
+/// Отладочный блок: командные намерения, решение владельца и рывки без мяча (`REQ-M5-005`).
+///
+/// Порядок чисел:
+/// 1. намерения двух команд: `attack_intent, defence_intent`; индексы атаки
+///    `ProgressLeft, ProgressCentre, ProgressRight, SwitchPlay, Recycle, FastBreak, Overload`,
+///    обороны `Press, HoldBlock, ShiftToFlank, TouchlineTrap, Retreat`, `-1` — нет данных;
+/// 2. решение: `dec_tick` (тик решения, `-1` если нет), `dec_team`, `dec_chosen`
+///    (индекс кандидата или `-1`);
+/// 3. кандидаты: 4 по `kind, to_slot_global_or_255, x_world, y_world, u, p`; вид — индекс
+///    `PassFeet, PassSpace, Through, Long, Dribble, Shield, Clearance, Shot`, `kind = -1` —
+///    пустой слот;
+/// 4. рывки: на каждую из двух команд 3 по `slot_global, kind, tx_world, ty_world`; вид —
+///    индекс `Behind, Overlap, Check`, `slot = -1` — пустой слот.
+pub const TEAM_INTENT_FIELDS: u32 = 2;
+pub const DECISION_FIELDS: u32 = 3;
+pub const DEBUG_CANDIDATES: u32 = 4;
+pub const CANDIDATE_FIELDS: u32 = 6;
+pub const DEBUG_RUNS: u32 = MAX_RUNS as u32;
+pub const RUN_FIELDS: u32 = 4;
+pub const DEBUG_FIELDS: u32 = 2 * TEAM_INTENT_FIELDS
+    + DECISION_FIELDS
+    + DEBUG_CANDIDATES * CANDIDATE_FIELDS
+    + 2 * DEBUG_RUNS * RUN_FIELDS;
+
 #[derive(Serialize, TS, Clone, Debug)]
 #[ts(export)]
 pub struct FrameLayout {
-    /// Чисел в кадре: тик, игроки, команды, мяч.
+    /// Чисел в кадре: тик, игроки, команды, мяч, отладочный блок.
     pub stride: u32,
     pub players: u32,
     pub player_fields: u32,
@@ -27,6 +52,11 @@ pub struct FrameLayout {
     pub players_offset: u32,
     pub teams_offset: u32,
     pub ball_offset: u32,
+    /// Смещение отладочного блока. Необязательно: старые тестовые раскладки его не знают.
+    #[ts(optional)]
+    pub debug_offset: Option<u32>,
+    #[ts(optional)]
+    pub debug_fields: Option<u32>,
 }
 
 impl FrameLayout {
@@ -35,8 +65,9 @@ impl FrameLayout {
         let players_offset = 1;
         let teams_offset = players_offset + players * PLAYER_FIELDS;
         let ball_offset = teams_offset + 2 * TEAM_FIELDS;
+        let debug_offset = ball_offset + BALL_FIELDS;
         FrameLayout {
-            stride: ball_offset + BALL_FIELDS,
+            stride: debug_offset + DEBUG_FIELDS,
             players,
             player_fields: PLAYER_FIELDS,
             team_fields: TEAM_FIELDS,
@@ -44,6 +75,8 @@ impl FrameLayout {
             players_offset,
             teams_offset,
             ball_offset,
+            debug_offset: Some(debug_offset),
+            debug_fields: Some(DEBUG_FIELDS),
         }
     }
 }

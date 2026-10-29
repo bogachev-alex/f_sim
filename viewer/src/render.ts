@@ -1,6 +1,7 @@
 // Отрисовка поля, игроков и мяча на Canvas 2D. Масштаб честный: кружок игрока около 0,8 м.
 import type { MatchInfo } from "./generated/MatchInfo";
 import type { Camera } from "./camera";
+import { drawCandidates, drawIntent, drawRuns } from "./debugDraw";
 import type { FrameStore, Snapshot } from "./frames";
 import { teamShape } from "./shape";
 
@@ -12,6 +13,9 @@ export interface RenderOptions {
   lines: boolean;
   hull: boolean;
   duties: boolean;
+  candidates: boolean;
+  runs: boolean;
+  intent: boolean;
 }
 
 /** Визуальные константы: размеры разметки по правилам и палитра. Физики они не касаются. */
@@ -80,6 +84,9 @@ export class Renderer {
     if (opts.duties) this.drawDuties(snap, cam, w, h);
     if (opts.trails) this.drawTrails(cam, store, nowTick, w, h);
     if (opts.targets) this.drawTargets(snap, cam, w, h);
+    if (opts.candidates) drawCandidates(ctx, snap, cam, this.info, nowTick, w, h);
+    if (opts.runs) drawRuns(ctx, snap, cam, this.info, w, h);
+    if (opts.intent) drawIntent(ctx, snap, cam, this.info, w, h);
     this.drawBallShadow(snap, cam, w, h);
     this.drawPlayers(snap, cam, w, h, opts);
     this.drawBallHolder(snap, cam, w, h);

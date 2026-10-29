@@ -2,6 +2,10 @@
 
 export type FrameLayout = { 
 /**
- * Чисел в кадре: тик, игроки, команды, мяч.
+ * Чисел в кадре: тик, игроки, команды, мяч, отладочный блок.
  */
-stride: number, players: number, player_fields: number, team_fields: number, ball_fields: number, players_offset: number, teams_offset: number, ball_offset: number, };
+stride: number, players: number, player_fields: number, team_fields: number, ball_fields: number, players_offset: number, teams_offset: number, ball_offset: number, 
+/**
+ * Смещение отладочного блока. Необязательно: старые тестовые раскладки его не знают.
+ */
+debug_offset?: number, debug_fields?: number, };

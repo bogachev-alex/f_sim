@@ -1,3 +1,4 @@
+use crate::debug;
 use crate::info::FrameLayout;
 use fsim_core::sink::FrameSink;
 use fsim_core::world::{World, PLAYERS};
@@ -5,15 +6,30 @@ use fsim_core::world::{World, PLAYERS};
 /// Копит кадры физики в плоском буфере для отправки в визуализатор.
 pub struct RecordingSink {
     buf: Vec<f32>,
+    /// Отладочный блок, снятый перед шагом; по умолчанию пустые заглушки.
+    debug: Vec<f32>,
 }
 
 impl RecordingSink {
     pub fn new() -> Self {
-        RecordingSink { buf: Vec::new() }
+        RecordingSink {
+            buf: Vec::new(),
+            debug: debug::pads().to_vec(),
+        }
     }
 
     pub fn take(&mut self) -> Vec<f32> {
         std::mem::take(&mut self.buf)
+    }
+
+    /// Отладочный блок текущего состояния (см. `info::DEBUG_FIELDS`).
+    pub fn set_debug(&mut self, block: &[f32]) {
+        if block.len() != crate::info::DEBUG_FIELDS as usize {
+            self.debug = debug::pads().to_vec();
+            return;
+        }
+        self.debug.clear();
+        self.debug.extend_from_slice(block);
     }
 }
 
@@ -61,5 +77,6 @@ impl FrameSink for RecordingSink {
             f32::from(w.ball_mode),
             f32::from(w.ball_actor),
         ]);
+        self.buf.extend_from_slice(&self.debug);
     }
 }

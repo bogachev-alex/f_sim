@@ -2,6 +2,7 @@
 //! `Float32Array`. Раскладка кадра описана в `FrameLayout` и уходит в TypeScript вместе с
 //! остальными типами через `ts-rs` (`just gen-types`).
 
+mod debug;
 mod info;
 mod sink;
 
@@ -341,6 +342,8 @@ impl Engine {
             }
             Inner::Live(m) => {
                 while m.world.tick < target {
+                    let block = debug::block(m);
+                    m.sink_mut().set_debug(&block);
                     m.step();
                 }
                 m.sink_mut().take()

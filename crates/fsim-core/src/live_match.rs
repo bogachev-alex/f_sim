@@ -5,7 +5,8 @@
 use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
 use crate::config::{
-    Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig, PhysicsConfig,
+    Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig, OffsideConfig,
+    PhysicsConfig,
 };
 use crate::context::MatchContext;
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
@@ -18,6 +19,7 @@ use crate::positioning::lerp;
 use crate::positioning::team::TeamSetup;
 use crate::positioning::{team_to_world, vec_to_team, world_to_team};
 use crate::rng::{MatchRng, Stream};
+use crate::rules::{self, OffsideEvent, RestartKind};
 use crate::runs::{self, RunsInput, TeamRuns};
 use crate::sink::FrameSink;
 use crate::team_play::{MoveMods, TeamPlay, SLOTS};
@@ -118,6 +120,8 @@ pub struct MatchStats {
     /// открывание] и принятые бегунком мячи.
     pub runs_started: [[u32; 3]; 2],
     pub runs_received: [u32; 2],
+    /// Офсайды, совершённые командами (`REQ-M6-004`).
+    pub offsides: [u32; 2],
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -201,6 +205,21 @@ pub struct LiveMatch<S: FrameSink> {
     prev_ball: Vec3,
     /// Точка, куда погашен последний вынос `Dead` (для розыгрыша).
     dead_point: Vec2,
+    /// Правила офсайда из `rules.json`.
+    offside_cfg: OffsideConfig,
+    /// Вид текущего розыгрыша с остановки.
+    restart_kind: RestartKind,
+    /// Битовая маска слотов партнёров в офсайде на момент текущего паса.
+    offside_mask: u16,
+    /// Позиции (мир) помеченных на момент паса.
+    offside_pos: [Vec2; SLOTS],
+    /// Команда, чьи партнёры помечены, и линия в её координатах.
+    offside_team: u8,
+    offside_line: f32,
+    /// Первый пас после розыгрыша с остановки офсайдом не бывает.
+    offside_exempt: bool,
+    /// Последний зафиксированный офсайд (для тестов и отладки).
+    pub last_offside: Option<OffsideEvent>,
 }
 
 #[inline]
@@ -305,6 +324,14 @@ impl<S: FrameSink> LiveMatch<S> {
             last_touch_team: 0,
             prev_ball: Vec3::ZERO,
             dead_point: Vec2::ZERO,
+            offside_cfg: cfg.rules.offside.clone(),
+            restart_kind: RestartKind::Kickoff,
+            offside_mask: 0,
+            offside_pos: [Vec2::ZERO; SLOTS],
+            offside_team: 0,
+            offside_line: 0.0,
+            offside_exempt: false,
+            last_offside: None,
         };
         m.dynamics
             .refresh_due(0, &mut m.play.teams, &mut m.world.body, &m.dyn_cfg);
@@ -324,6 +351,9 @@ impl<S: FrameSink> LiveMatch<S> {
     /// Расстановка по схемам и мяч в центре; право розыгрыша у команды `team`.
     fn kickoff(&mut self, team: usize, first: bool) {
         self.shot = None;
+        self.restart_kind = RestartKind::Kickoff;
+        self.offside_mask = 0;
+        self.offside_exempt = false;
         let rng = self.rng.get(Stream::Dynamics);
         self.play.update_phase(&mut self.world, team, rng, true);
         self.play.update_anchors(&mut self.world);
@@ -415,6 +445,8 @@ impl<S: FrameSink> LiveMatch<S> {
     fn acquire(&mut self, n: usize) {
         let team = n / SLOTS;
         let slot = n % SLOTS;
+        self.offside_mask = 0;
+        self.offside_exempt = false;
         self.state = BallState::Carried {
             team: team as u8,
             slot: slot as u8,
@@ -721,7 +753,7 @@ impl<S: FrameSink> LiveMatch<S> {
         if b.y.abs() > hw + r {
             // Аут: розыгрыш у боковой линии за соперника последнего касавшегося.
             let point = Vec2::new(b.x.clamp(-hl + 1.0, hl - 1.0), b.y.signum() * (hw - 0.4));
-            self.start_dead(1 - touch, point, false);
+            self.start_dead(1 - touch, point, false, RestartKind::ThrowIn);
         } else if b.x.abs() > hl + r {
             let side = b.x.signum();
             let in_mouth =
@@ -747,19 +779,33 @@ impl<S: FrameSink> LiveMatch<S> {
             // иначе угловой.
             let attacked_by = if side > 0.0 { 0 } else { 1 };
             if touch == attacked_by {
-                self.start_dead(1 - attacked_by, Vec2::new(side * (hl - 5.5), 0.0), true);
+                self.start_dead(
+                    1 - attacked_by,
+                    Vec2::new(side * (hl - 5.5), 0.0),
+                    true,
+                    RestartKind::GoalKick,
+                );
             } else {
                 self.start_dead(
                     1 - touch,
                     Vec2::new(side * (hl - 0.4), b.y.signum() * (hw - 0.4)),
                     false,
+                    RestartKind::Corner,
                 );
             }
         }
     }
 
-    fn start_dead(&mut self, team: usize, point: Vec2, goalkeeper_takes: bool) {
+    /// Вид текущего розыгрыша с остановки.
+    pub fn restart_kind(&self) -> RestartKind {
+        self.restart_kind
+    }
+
+    fn start_dead(&mut self, team: usize, point: Vec2, goalkeeper_takes: bool, kind: RestartKind) {
         self.stats.out_of_play += 1;
+        self.restart_kind = kind;
+        self.offside_mask = 0;
+        self.offside_exempt = false;
         if matches!(self.state, BallState::Flight { .. }) && self.shot.is_none() {
             self.stats.pass_fail[self.pass_kind as usize][3] += 1;
         }
@@ -793,10 +839,62 @@ impl<S: FrameSink> LiveMatch<S> {
         if ticks == 0 && self.pos(n).distance(self.dead_point) <= self.dec.restart.arrive_m {
             self.world.ball_vel = Vec3::ZERO;
             self.acquire(n);
+            self.offside_exempt = true;
         }
     }
 
     // ---------- контакт с мячом ----------
+
+    /// Отметить партнёров в офсайде на момент паса: линия, ошибка судьи и битовая маска слотов.
+    fn mark_offside(&mut self, k: usize, slot: usize) {
+        self.offside_mask = 0;
+        if !self.offside_cfg.enabled || self.offside_exempt {
+            return;
+        }
+        let half = self.phys.pitch.length_m * 0.5;
+        let mut opp = [Vec2::ZERO; SLOTS];
+        for (i, o) in opp.iter_mut().enumerate() {
+            *o = world_to_team(k, self.pos((1 - k) * SLOTS + i), half);
+        }
+        let ball_x = world_to_team(k, self.ball2(), half).x;
+        let line = rules::offside_line(&opp, ball_x, half);
+        let (margin, error) = (self.offside_cfg.margin_m, self.offside_cfg.error_m);
+        self.offside_team = k as u8;
+        self.offside_line = line;
+        let mut x_team = [0.0f32; SLOTS];
+        for (s, x) in x_team.iter_mut().enumerate() {
+            let n = k * SLOTS + s;
+            let p = self.pos(n);
+            *x = world_to_team(k, p, half).x;
+            self.offside_pos[s] = p;
+        }
+        let rng = self.rng.get(Stream::Referee);
+        for (s, &x) in x_team.iter().enumerate() {
+            // Из своей половины офсайда не бывает.
+            if s == slot || x < half {
+                continue;
+            }
+            let measured = rules::measured_x(x, line, error, rng);
+            if rules::is_offside(measured, line, margin) {
+                self.offside_mask |= 1u16 << s;
+            }
+        }
+    }
+
+    /// Офсайд: штраф соперникам непрямым свободным с точки помеченного на момент паса.
+    fn commit_offside(&mut self, team: usize, slot: usize) {
+        let pos = self.offside_pos[slot];
+        self.stats.offsides[team] += 1;
+        self.last_offside = Some(OffsideEvent {
+            tick: self.world.tick,
+            team: team as u8,
+            slot: slot as u8,
+            pos,
+            line: self.offside_line,
+        });
+        self.log(|| format!("ОФСАЙД команда {team} слот {slot}"));
+        self.start_dead(1 - team, pos, false, RestartKind::IndirectFreeKick);
+    }
 
     #[inline(never)]
     fn resolve_contact(&mut self) {
@@ -824,6 +922,15 @@ impl<S: FrameSink> LiveMatch<S> {
         let Some((_, n)) = best else { return };
         let team = n / SLOTS;
         let slot = n % SLOTS;
+        // Первое касание помеченного партнёра — нарушение; любое другое касание снимает маску.
+        let offside = self.offside_mask != 0
+            && team == self.offside_team as usize
+            && self.offside_mask & (1u16 << slot) != 0;
+        self.offside_mask = 0;
+        if offside {
+            self.commit_offside(team, slot);
+            return;
+        }
         if self.shot.is_some() && Some(n) == saver {
             self.resolve_save(n);
             return;
@@ -1355,6 +1462,8 @@ impl<S: FrameSink> LiveMatch<S> {
             kicker: n as u8,
             receiver: None,
         };
+        self.offside_mask = 0;
+        self.offside_exempt = false;
         self.shot = Some(ShotInfo {
             team: k as u8,
             slot: slot as u8,
@@ -1486,6 +1595,8 @@ impl<S: FrameSink> LiveMatch<S> {
             kicker: n as u8,
             receiver,
         };
+        self.mark_offside(k, slot);
+        self.offside_exempt = false;
         self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
         self.stats.passes[k] += 1;
         self.log(|| {

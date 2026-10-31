@@ -70,7 +70,7 @@ fn scenario_repeatable_and_seed_dependent() {
 }
 
 /// Хэш матча `positional` против `gegenpress` (4-3-3), seed 42, 6000 тиков; сверяется с WASM.
-pub const GOLDEN_MATCH: u64 = 0x6f13_018d_3b28_5350;
+pub const GOLDEN_MATCH: u64 = 0xc4df_ad00_f7a5_985b;
 
 fn match_hash() -> u64 {
     let c = embedded::config().unwrap();

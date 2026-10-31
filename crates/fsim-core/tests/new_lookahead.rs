@@ -25,6 +25,8 @@ enum Mode {
 fn config(mode: Mode) -> Config {
     let mut c = embedded::config().unwrap();
     c.decision.candidates.stage1_keep = 40;
+    // Тест про предвидение, а не про офсайд: убираем штраф за положение получателя.
+    c.decision.offside.enabled = false;
     match mode {
         Mode::Off => {
             c.decision.lookahead.gamma_min = 0.0;

@@ -14,6 +14,7 @@ mod perf;
 mod physics;
 mod positioning;
 mod roles;
+mod rules;
 mod sandbox;
 mod scenario;
 mod styles;
@@ -37,6 +38,7 @@ pub use positioning::{
     AttackShape, DefenseShape, KeeperShape, LineScatter, PhaseTiming, PositioningConfig, Steering,
 };
 pub use roles::{PhaseOffset, Role, RunBias};
+pub use rules::{OffsideConfig, RulesConfig};
 pub use sandbox::SandboxConfig;
 pub use scenario::{BallPoint, PossessionChange, Scenario};
 pub use styles::{FinalThird, FullbackRole, OverloadSide, PressTrigger, Style};
@@ -172,6 +174,7 @@ pub struct Config {
     pub dynamics: DynamicsConfig,
     pub context: ContextConfig,
     pub match_rules: MatchConfig,
+    pub rules: RulesConfig,
     pub xt: XtGrid,
     /// Стили по имени файла в `config/styles/`.
     pub styles: BTreeMap<String, Style>,
@@ -202,10 +205,12 @@ impl Config {
         let sandbox = SandboxConfig::from_json(&src.read("sandbox.json")?)?;
         let positioning = PositioningConfig::from_json(&src.read("positioning.json")?)?;
         let defense = DefenseConfig::from_json(&src.read("defense.json")?)?;
-        let decision = DecisionConfig::from_json(&src.read("decision.json")?)?;
         let dynamics = DynamicsConfig::from_json(&src.read("dynamics.json")?)?;
         let context = ContextConfig::from_json(&src.read("context.json")?)?;
         let match_rules = MatchConfig::from_json(&src.read("match.json")?)?;
+        let rules = RulesConfig::from_json(&src.read("rules.json")?)?;
+        let mut decision = DecisionConfig::from_json(&src.read("decision.json")?)?;
+        decision.offside = rules.offside.clone();
         let xt = XtGrid::from_json(&src.read("xt_grid.json")?)?;
 
         let mut styles = BTreeMap::new();
@@ -238,6 +243,7 @@ impl Config {
             dynamics,
             context,
             match_rules,
+            rules,
             xt,
             styles,
             roles,

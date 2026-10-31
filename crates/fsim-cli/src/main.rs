@@ -288,8 +288,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     0.0
                 };
                 println!(
-                    "{}: передач {} (точных {:.0}%), перехватов {}, отборов {} (неудачных {}), владений {}",
-                    ["A", "B"][k], s.passes[k], acc, s.interceptions[k], s.tackles_won[k], s.tackles_failed[k], s.possessions[k]
+                    "{}: передач {} (точных {:.0}%), перехватов {}, отборов {} (неудачных {}), владений {}, офсайдов {}",
+                    ["A", "B"][k], s.passes[k], acc, s.interceptions[k], s.tackles_won[k], s.tackles_failed[k], s.possessions[k], s.offsides[k]
                 );
                 println!(
                     "комбинации {}: цепочек {}, стенок {}, вперёд {}",

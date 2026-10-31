@@ -1,0 +1,46 @@
+{
+  "task": "m6-004",
+  "status": "done",
+  "summary": "Offside judged at pass launch: line = max(second-last opponent incl. GK, ball, halfway), referee noise only within 3σ of the line, u16 mask cleared on other touches/states. First flagged teammate contact -> indirect free kick via start_dead at launch position; RestartKind covers kickoff/goal kick/throw-in/corner/IFK. Added offsides stats and last_offside; evaluate_pass scales p by 1-p_flag via shared rules:: fns. New config/rules.json + RulesConfig with checks, embedded. 7 tests; GOLDEN_MATCH updated. Seed 1 offsides 13:11, full match 0.35 s.",
+  "commit": "3071ce3",
+  "branch": "feat/m6-004",
+  "files": [
+    "config/rules.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/decision.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/rules.rs",
+    "crates/fsim-core/src/decision/eval.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/rules.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_lookahead.rs",
+    "crates/fsim-core/tests/new_offside.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-004",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": false
+    },
+    {
+      "cmd": "cargo test -p fsim-core --test new_offside",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "new_lookahead test config now disables the offside estimate to isolate lookahead behavior; its geometry is otherwise incompatible with the required decision penalty"
+  ]
+}

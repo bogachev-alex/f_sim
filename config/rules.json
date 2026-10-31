@@ -1,0 +1,8 @@
+{
+  "offside": {
+    "enabled": true,
+    "margin_m": 0.0,
+    "error_m": 0.3,
+    "flag_scale_m": 0.5
+  }
+}

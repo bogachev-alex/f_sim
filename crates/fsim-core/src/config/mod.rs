@@ -18,6 +18,7 @@ mod roles;
 mod rules;
 mod sandbox;
 mod scenario;
+mod setpieces;
 mod styles;
 mod xt;
 
@@ -43,6 +44,7 @@ pub use roles::{PhaseOffset, Role, RunBias};
 pub use rules::{OffsideConfig, RulesConfig};
 pub use sandbox::SandboxConfig;
 pub use scenario::{BallPoint, PossessionChange, Scenario};
+pub use setpieces::SetPiecesConfig;
 pub use styles::{FinalThird, FullbackRole, OverloadSide, PressTrigger, Style};
 pub use xt::XtGrid;
 
@@ -178,6 +180,7 @@ pub struct Config {
     pub match_rules: MatchConfig,
     pub rules: RulesConfig,
     pub referee: RefereeConfig,
+    pub setpieces: SetPiecesConfig,
     pub xt: XtGrid,
     /// Стили по имени файла в `config/styles/`.
     pub styles: BTreeMap<String, Style>,
@@ -213,6 +216,7 @@ impl Config {
         let match_rules = MatchConfig::from_json(&src.read("match.json")?)?;
         let rules = RulesConfig::from_json(&src.read("rules.json")?)?;
         let referee = RefereeConfig::from_json(&src.read("referee.json")?)?;
+        let setpieces = SetPiecesConfig::from_json(&src.read("setpieces.json")?)?;
         let mut decision = DecisionConfig::from_json(&src.read("decision.json")?)?;
         decision.offside = rules.offside.clone();
         let xt = XtGrid::from_json(&src.read("xt_grid.json")?)?;
@@ -249,6 +253,7 @@ impl Config {
             match_rules,
             rules,
             referee,
+            setpieces,
             xt,
             styles,
             roles,

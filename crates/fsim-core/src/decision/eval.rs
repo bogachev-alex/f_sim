@@ -246,12 +246,12 @@ fn risk_weight(ctx: &Ctx) -> f32 {
 }
 
 /// Точная оценка: заполняет `p`, `v`, `c`, `u`.
-pub(super) fn evaluate(ctx: &Ctx, pressure: f32, c: &mut Candidate) {
+pub(super) fn evaluate(ctx: &Ctx, pressure: f32, c: &mut Candidate, offside_exempt: bool) {
     match c.kind {
         Kind::Shield => evaluate_shield(ctx, pressure, c),
         Kind::Dribble => evaluate_dribble(ctx, c),
         Kind::Shot => evaluate_shot(ctx, pressure, c),
-        _ => evaluate_pass(ctx, pressure, c),
+        _ => evaluate_pass(ctx, pressure, c, offside_exempt),
     }
 }
 
@@ -436,7 +436,7 @@ pub fn pass_terms(ctx: &Ctx, pressure: f32, c: &Candidate) -> PassTerms {
     }
 }
 
-fn evaluate_pass(ctx: &Ctx, pressure: f32, c: &mut Candidate) {
+fn evaluate_pass(ctx: &Ctx, pressure: f32, c: &mut Candidate, offside_exempt: bool) {
     let t = pass_terms(ctx, pressure, c);
     let scale = if c.kind.is_lofted() {
         ctx.cfg.pass.loft_success_scale
@@ -445,7 +445,7 @@ fn evaluate_pass(ctx: &Ctx, pressure: f32, c: &mut Candidate) {
     };
     c.p = (t.clear * t.timing * t.reception * t.accuracy * scale).clamp(0.0, 1.0);
     // Владелец знает правило: получатель в офсайде сейчас — вероятная потеря при первом касании.
-    if ctx.cfg.offside.enabled && c.slot != NO_SLOT {
+    if ctx.cfg.offside.enabled && !offside_exempt && c.slot != NO_SLOT {
         let o = &ctx.cfg.offside;
         let half = ctx.length() * 0.5;
         let line = crate::rules::offside_line(ctx.opp_pos, ctx.mates_pos[ctx.me].x, half);

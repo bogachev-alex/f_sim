@@ -26,6 +26,7 @@ files!(
     "match.json",
     "rules.json",
     "referee.json",
+    "setpieces.json",
     "xt_grid.json",
     "styles/balanced.json",
     "styles/direct_long_ball.json",

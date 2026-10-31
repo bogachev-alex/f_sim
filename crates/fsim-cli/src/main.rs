@@ -315,6 +315,15 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     r[2],
                     s.runs_received[k]
                 );
+                println!(
+                    "стандарты {}: ауты {} (успешных {}), от ворот {} (коротких {}, длинных {})",
+                    ["A", "B"][k],
+                    s.restarts[2][k],
+                    s.restart_first_pass_ok[2][k],
+                    s.restarts[1][k],
+                    s.goal_kicks_short[k],
+                    s.goal_kicks_long[k]
+                );
             }
             println!(
                 "выходов мяча за линии {}, голов {}:{}",

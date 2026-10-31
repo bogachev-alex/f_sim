@@ -6,7 +6,7 @@ use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
 use crate::config::{
     Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig, OffsideConfig,
-    PhysicsConfig,
+    PhysicsConfig, RefereeConfig,
 };
 use crate::context::MatchContext;
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
@@ -18,6 +18,7 @@ use crate::pitch_control::ControlGrid;
 use crate::positioning::lerp;
 use crate::positioning::team::TeamSetup;
 use crate::positioning::{team_to_world, vec_to_team, world_to_team};
+use crate::referee::{self, CardEvent, CardKind, FoulEvent, FoulTerms};
 use crate::rng::{MatchRng, Stream};
 use crate::rules::{self, OffsideEvent, RestartKind};
 use crate::runs::{self, RunsInput, TeamRuns};
@@ -63,6 +64,17 @@ pub enum BallState {
     Loose { last_team: u8 },
     /// Мяч вне игры, ждёт розыгрыша: команда, точка, исполнитель, оставшиеся тики.
     Dead { team: u8, taker: u8, ticks: u32 },
+}
+
+/// Отложенный фол: судья ждёт развития преимущества.
+#[derive(Clone, Copy, Debug)]
+struct PendingFoul {
+    /// Команда-нарушитель.
+    team: u8,
+    slot: u8,
+    spot: Vec2,
+    card: Option<CardKind>,
+    until_tick: u32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -122,6 +134,13 @@ pub struct MatchStats {
     pub runs_received: [u32; 2],
     /// Офсайды, совершённые командами (`REQ-M6-004`).
     pub offsides: [u32; 2],
+    /// Зафиксированные фолы (`REQ-M6-005`): совершены командой; невызванные не считаются.
+    pub fouls: [u32; 2],
+    pub yellows: [u32; 2],
+    /// Удаления: вторая жёлтая и прямая красная.
+    pub reds: [u32; 2],
+    /// Сыгранные преимущества (фол не останавливал игру), по командам, которым он выгоден.
+    pub advantages: [u32; 2],
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -220,6 +239,15 @@ pub struct LiveMatch<S: FrameSink> {
     offside_exempt: bool,
     /// Последний зафиксированный офсайд (для тестов и отладки).
     pub last_offside: Option<OffsideEvent>,
+    /// Последний фол и карточка (для тестов и отладки).
+    pub last_foul: Option<FoulEvent>,
+    pub last_card: Option<CardEvent>,
+    referee_cfg: RefereeConfig,
+    /// Удалённые игроки: не касаются мяча, стоят за полем и не получают обязанностей.
+    sent_off: [bool; PLAYERS],
+    /// Жёлтые карточки игрока в матче (вторая — красная).
+    yellows: [u8; PLAYERS],
+    pending_foul: Option<PendingFoul>,
 }
 
 #[inline]
@@ -332,6 +360,12 @@ impl<S: FrameSink> LiveMatch<S> {
             offside_line: 0.0,
             offside_exempt: false,
             last_offside: None,
+            last_foul: None,
+            last_card: None,
+            referee_cfg: cfg.referee.clone(),
+            sent_off: [false; PLAYERS],
+            yellows: [0; PLAYERS],
+            pending_foul: None,
         };
         m.dynamics
             .refresh_due(0, &mut m.play.teams, &mut m.world.body, &m.dyn_cfg);
@@ -354,6 +388,8 @@ impl<S: FrameSink> LiveMatch<S> {
         self.restart_kind = RestartKind::Kickoff;
         self.offside_mask = 0;
         self.offside_exempt = false;
+        // Гол или перерыв закрывают окно преимущества.
+        self.pending_foul = None;
         let rng = self.rng.get(Stream::Dynamics);
         self.play.update_phase(&mut self.world, team, rng, true);
         self.play.update_anchors(&mut self.world);
@@ -392,6 +428,7 @@ impl<S: FrameSink> LiveMatch<S> {
             taker: taker as u8,
             ticks: self.secs_to_ticks(wait),
         };
+        self.park_sent_off();
         self.play.update_team_state(&mut self.world);
     }
 
@@ -399,6 +436,7 @@ impl<S: FrameSink> LiveMatch<S> {
         let pl = &self.world.players;
         (1..SLOTS)
             .map(|i| team * SLOTS + i)
+            .filter(|&n| !self.sent_off[n])
             .min_by(|&a, &b| {
                 let (da, db) = (
                     Vec2::new(pl.pos_x[a], pl.pos_y[a]).distance_squared(p),
@@ -406,7 +444,8 @@ impl<S: FrameSink> LiveMatch<S> {
                 );
                 da.partial_cmp(&db).unwrap()
             })
-            .unwrap()
+            // Вратаря не удаляют: хотя бы один полевой игрок остаётся.
+            .unwrap_or(team * SLOTS + 1)
     }
 
     // ---------- вспомогательное ----------
@@ -437,6 +476,7 @@ impl<S: FrameSink> LiveMatch<S> {
     fn pressure_around(&self, team: usize, p: Vec2) -> f32 {
         let r = self.dec.pressure.radius_m;
         let sum: f32 = (0..SLOTS)
+            .filter(|&i| !self.sent_off[(1 - team) * SLOTS + i])
             .map(|i| (1.0 - self.pos((1 - team) * SLOTS + i).distance(p) / r).max(0.0))
             .sum();
         (sum / 1.5).min(1.0)
@@ -526,6 +566,7 @@ impl<S: FrameSink> LiveMatch<S> {
         if matches!(self.state, BallState::Carried { .. }) {
             self.resolve_duels();
         }
+        self.update_pending_foul();
         self.update_runs();
         self.update_intents();
         if matches!(self.state, BallState::Carried { .. }) {
@@ -570,6 +611,7 @@ impl<S: FrameSink> LiveMatch<S> {
         }
         let look = self.ball2();
         self.play.move_players(&mut self.world, look, &mods);
+        self.park_sent_off();
         self.play.update_team_state(&mut self.world);
 
         // Мяч у ног следует за владельцем.
@@ -867,6 +909,10 @@ impl<S: FrameSink> LiveMatch<S> {
             let p = self.pos(n);
             *x = world_to_team(k, p, half).x;
             self.offside_pos[s] = p;
+            // Удалённый игрок — маркер за полем: он не может быть в офсайде.
+            if self.sent_off[n] {
+                *x = -f32::MAX;
+            }
         }
         let rng = self.rng.get(Stream::Referee);
         for (s, &x) in x_team.iter().enumerate() {
@@ -906,7 +952,7 @@ impl<S: FrameSink> LiveMatch<S> {
         // Вратарь, защищающий ворота от удара, дотягивается дальше и выше полевого игрока.
         let saver = self.shot.map(|sh| (1 - sh.team as usize) * SLOTS);
         for n in 0..PLAYERS {
-            if self.lockout[n] > 0 {
+            if self.lockout[n] > 0 || self.sent_off[n] {
                 continue;
             }
             let (reach, height) = if Some(n) == saver {
@@ -1040,12 +1086,19 @@ impl<S: FrameSink> LiveMatch<S> {
             return;
         };
         let (team, c) = (team as usize, team as usize * SLOTS + slot as usize);
+        if self.sent_off[c] {
+            return;
+        }
         let cp = self.pos(c);
+        let facing = self.world.players.facing[c];
         let duel = self.dec.duel.clone();
         let carrier_sk = self.play.teams[team].skills[slot as usize];
         for j in 0..SLOTS {
             let n = (1 - team) * SLOTS + j;
-            if self.stumble[n] > 0 || self.duel_cd[n] > 0 || self.pos(n).distance(cp) > duel.range_m
+            if self.sent_off[n]
+                || self.stumble[n] > 0
+                || self.duel_cd[n] > 0
+                || self.pos(n).distance(cp) > duel.range_m
             {
                 continue;
             }
@@ -1061,6 +1114,27 @@ impl<S: FrameSink> LiveMatch<S> {
             let x = duel.skill_gain * (tackle - 0.5 * (carrier_sk.dribble + carrier_sk.shield))
                 + duel.speed_gain * speed_diff;
             let won = self.rng.get(Stream::Duels).next_f32() < sigmoid(x);
+            let terms = FoulTerms {
+                aggression: mental.aggression,
+                temperament: self.play.teams[1 - team].temperament[j],
+                from_behind: referee::from_behind(
+                    self.vel(c),
+                    facing,
+                    cp,
+                    self.pos(n),
+                    self.referee_cfg.behind_cone_deg,
+                ),
+                fatigue: self.dynamics.fatigue[n],
+                lost: if won { 0.0 } else { 1.0 },
+                tackle,
+            };
+            let p_foul = referee::foul_probability(&self.referee_cfg, &terms);
+            if self.rng.get(Stream::Referee).next_f32() < p_foul {
+                self.stumble[n] = self.secs_to_ticks(duel.stumble_s);
+                self.duel_cd[n] = self.secs_to_ticks(duel.cooldown_s);
+                self.commit_foul(1 - team, j, cp, &terms);
+                return;
+            }
             if won {
                 self.stats.tackles_won[1 - team] += 1;
                 self.dynamics.on_tackle_won(1 - team, j, &self.dyn_cfg);
@@ -1089,6 +1163,277 @@ impl<S: FrameSink> LiveMatch<S> {
                 self.duel_cd[n] = self.secs_to_ticks(duel.cooldown_s);
             }
             return; // не больше одной попытки за тик
+        }
+    }
+
+    // ---------- судья ----------
+
+    fn foul_card(&self, team: usize, slot: usize, terms: &FoulTerms) -> Option<CardKind> {
+        let n = team * SLOTS + slot;
+        let severity = referee::card_severity(&self.referee_cfg, terms);
+        referee::classify_card(
+            &self.referee_cfg,
+            severity,
+            self.context().referee.strictness,
+            self.yellows[n] > 0,
+            slot == 0,
+        )
+    }
+
+    fn foul_called(&mut self, team: usize) -> bool {
+        let p = referee::call_probability(
+            &self.referee_cfg,
+            self.context().referee.strictness,
+            self.context().referee.home_bias,
+            self.context().home,
+            team,
+        );
+        self.rng.get(Stream::Referee).next_f32() < p
+    }
+
+    fn start_advantage(&mut self, team: usize, slot: usize, spot: Vec2, card: Option<CardKind>) {
+        let until = self.world.tick + self.secs_to_ticks(self.referee_cfg.advantage.duration_s);
+        self.pending_foul = Some(PendingFoul {
+            team: team as u8,
+            slot: slot as u8,
+            spot,
+            card,
+            until_tick: until,
+        });
+    }
+
+    fn stop_for_foul(&mut self, team: usize, slot: usize, spot: Vec2) {
+        self.stats.fouls[team] += 1;
+        self.log(|| format!("ФОЛ команда {team} слот {slot}, штрафной"));
+        // m6-006: фол защитника в своей штрафной станет пенальти; пока — прямой штрафной.
+        self.start_dead(1 - team, spot, false, RestartKind::DirectFreeKick);
+        let ticks = self.secs_to_ticks(self.referee_cfg.restart_dead_s);
+        if let BallState::Dead { ticks: t, .. } = &mut self.state {
+            *t = ticks;
+        }
+    }
+
+    /// Фол: карточка, вызов судьи и преимущество. Невызванный фол и сыгранное преимущество
+    /// игру не останавливают.
+    fn commit_foul(&mut self, team: usize, slot: usize, spot: Vec2, terms: &FoulTerms) {
+        // Новый фол в окне преимущества останавливает игру по первому нарушению.
+        if let Some(p) = self.pending_foul.take() {
+            self.call_pending(p);
+            return;
+        }
+        let tick = self.world.tick;
+        let card = self.foul_card(team, slot, terms);
+        let called = self.foul_called(team);
+        if called {
+            // Карточка показывается сразу, даже если судья даёт преимущество.
+            if let Some(kind) = card {
+                self.apply_card(team, slot, kind);
+            }
+        }
+        let fouled = 1 - team;
+        let keeps =
+            matches!(self.state, BallState::Carried { team: t, .. } if t as usize == fouled);
+        let advantage = called
+            && keeps
+            && referee::advantage_allowed(
+                &self.referee_cfg,
+                self.context().referee.advantage_tendency,
+            );
+        self.last_foul = Some(FoulEvent {
+            tick,
+            team: team as u8,
+            slot: slot as u8,
+            spot,
+            called: called && !advantage,
+            card,
+        });
+        if !called {
+            return;
+        }
+        if advantage {
+            self.start_advantage(team, slot, spot, card);
+        } else {
+            self.stop_for_foul(team, slot, spot);
+        }
+    }
+
+    fn call_pending(&mut self, p: PendingFoul) {
+        self.pending_foul = None;
+        self.last_foul = Some(FoulEvent {
+            tick: self.world.tick,
+            team: p.team,
+            slot: p.slot,
+            spot: p.spot,
+            called: true,
+            card: p.card,
+        });
+        self.stop_for_foul(p.team as usize, p.slot as usize, p.spot);
+    }
+
+    /// Отложенный фол: преимущество сыграно, если владеющая команда удержала мяч; иначе
+    /// судья возвращает штрафной с исходной точки.
+    fn update_pending_foul(&mut self) {
+        let Some(p) = self.pending_foul else {
+            return;
+        };
+        let fouled = 1 - p.team as usize;
+        let lost = match self.state {
+            BallState::Dead { .. } => true,
+            _ => self.possession_team() != fouled,
+        };
+        if lost {
+            self.call_pending(p);
+        } else if self.world.tick >= p.until_tick {
+            self.pending_foul = None;
+            self.stats.advantages[fouled] += 1;
+        }
+    }
+
+    fn apply_card(&mut self, team: usize, slot: usize, kind: CardKind) {
+        let n = team * SLOTS + slot;
+        if self.sent_off[n] {
+            return;
+        }
+        self.last_card = Some(CardEvent {
+            tick: self.world.tick,
+            team: team as u8,
+            slot: slot as u8,
+            kind,
+        });
+        match kind {
+            CardKind::Yellow => {
+                self.stats.yellows[team] += 1;
+                self.yellows[n] = 1;
+            }
+            CardKind::SecondYellow => {
+                self.stats.yellows[team] += 1;
+                self.stats.reds[team] += 1;
+                self.yellows[n] = 2;
+                self.send_off(team, slot);
+            }
+            CardKind::RedDirect => {
+                self.stats.reds[team] += 1;
+                self.send_off(team, slot);
+            }
+        }
+        let (morale, confidence) = (
+            self.referee_cfg.card.morale_loss,
+            self.referee_cfg.card.confidence_loss,
+        );
+        self.dynamics
+            .on_card(team, slot, morale, confidence, &self.dyn_cfg);
+        self.log(|| format!("КАРТОЧКА команда {team} слот {slot}: {kind:?}"));
+    }
+
+    /// Удаление: игрок уходит за боковую линию своей скамейки и больше не участвует в игре.
+    fn vacate_slot(&mut self, team: usize, slot: usize) {
+        let n = team * SLOTS + slot;
+        let park = rules::parked_point(team);
+        let p = &mut self.world.players;
+        p.pos_x[n] = park.x;
+        p.pos_y[n] = park.y;
+        p.vel_x[n] = 0.0;
+        p.vel_y[n] = 0.0;
+        p.target_x[n] = park.x;
+        p.target_y[n] = park.y;
+        p.anchor_x[n] = park.x;
+        p.anchor_y[n] = park.y;
+        p.speed_cap[n] = 0.0;
+        p.duty[n] = 0;
+        p.duty_ref[n] = crate::defense::NO_REF;
+        self.lockout[n] = u32::MAX;
+        self.stumble[n] = 0;
+        self.duel_cd[n] = 0;
+    }
+
+    fn release_ball_of(&mut self, team: usize, slot: usize) {
+        match self.state {
+            BallState::Carried { team: t, slot: sl }
+                if t as usize == team && sl as usize == slot =>
+            {
+                self.state = BallState::Loose {
+                    last_team: (1 - team) as u8,
+                };
+                self.last_touch_team = 1 - team;
+            }
+            BallState::Flight {
+                team: t,
+                kicker,
+                receiver: Some(r),
+            } if t as usize == team && r as usize == slot => {
+                self.state = BallState::Flight {
+                    team: t,
+                    kicker,
+                    receiver: None,
+                };
+            }
+            BallState::Dead {
+                team: t,
+                taker,
+                ticks,
+            } if t as usize == team && taker as usize == slot => {
+                let taker = self.nearest_outfield(team, self.dead_point);
+                self.state = BallState::Dead {
+                    team: t,
+                    taker: taker as u8,
+                    ticks,
+                };
+            }
+            _ => {}
+        }
+    }
+
+    fn cancel_runs_of(&mut self, team: usize, slot: usize) {
+        let tick = self.world.tick;
+        for i in 0..crate::runs::MAX_RUNS {
+            if self.runs[team].active[i].is_some_and(|r| r.slot as usize == slot) {
+                self.runs[team].finish(i, tick);
+            }
+        }
+    }
+
+    /// Удаление: игрок уходит за боковую линию своей скамейки и больше не участвует в игре.
+    fn send_off(&mut self, team: usize, slot: usize) {
+        let n = team * SLOTS + slot;
+        if slot == 0 || self.sent_off[n] {
+            return;
+        }
+        self.sent_off[n] = true;
+        self.vacate_slot(team, slot);
+        self.release_ball_of(team, slot);
+        self.cancel_runs_of(team, slot);
+        self.log(|| format!("УДАЛЕНИЕ команда {team} слот {slot}"));
+    }
+
+    /// Держит удалённых игроков на скамейке: позиция, якорь и нулевая скорость.
+    fn park_sent_off(&mut self) {
+        for n in 0..PLAYERS {
+            if !self.sent_off[n] {
+                continue;
+            }
+            let park = rules::parked_point(n / SLOTS);
+            let p = &mut self.world.players;
+            p.pos_x[n] = park.x;
+            p.pos_y[n] = park.y;
+            p.vel_x[n] = 0.0;
+            p.vel_y[n] = 0.0;
+            p.target_x[n] = park.x;
+            p.target_y[n] = park.y;
+            p.anchor_x[n] = park.x;
+            p.anchor_y[n] = park.y;
+            p.speed_cap[n] = 0.0;
+            p.duty[n] = 0;
+            p.duty_ref[n] = crate::defense::NO_REF;
+            self.lockout[n] = u32::MAX;
+        }
+    }
+
+    /// Тестовая ручка: прямая красная и удаление.
+    #[doc(hidden)]
+    pub fn debug_send_off(&mut self, team: usize, slot: usize) {
+        if slot > 0 && slot < SLOTS {
+            self.apply_card(team, slot, CardKind::RedDirect);
+            self.park_sent_off();
         }
     }
 

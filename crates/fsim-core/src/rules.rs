@@ -4,8 +4,24 @@
 use crate::rng::Rng;
 use glam::Vec2;
 
-/// В пределах этого числа сигм ошибки судьи положение у линии измеряется с шумом.
+/// Предел этого числа сигм ошибки судьи положение у линии измеряется с шумом.
 const MEASURE_WINDOW_SIGMAS: f32 = 3.0;
+
+/// Игрок удалён: стоит на скамейке далеко за боковой линией. Его позиция — маркер, не
+/// игровая точка: давление, ближайшие соперники, коридоры паса и линия офсайда её игнорируют.
+pub const PARKED_ABS_Y_M: f32 = 100.0;
+
+/// Точка удалённого игрока на скамейке своей команды в мировых координатах.
+pub fn parked_point(team: usize) -> Vec2 {
+    let side = if team == 0 { -1.0 } else { 1.0 };
+    Vec2::new(0.0, side * PARKED_ABS_Y_M)
+}
+
+/// Позиция — маркер удалённого игрока, а не игровая точка.
+#[inline]
+pub fn is_parked(p: Vec2) -> bool {
+    p.y.abs() >= PARKED_ABS_Y_M
+}
 
 /// Вид розыгрыша с остановки.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,6 +31,8 @@ pub enum RestartKind {
     ThrowIn,
     Corner,
     IndirectFreeKick,
+    /// Прямой штрафной (фол). Пенальти — `REQ-M6-006`.
+    DirectFreeKick,
 }
 
 /// Зафиксированный офсайд: тик, команда-нарушитель, слот, точка и линия на момент паса.
@@ -34,6 +52,9 @@ pub struct OffsideEvent {
 pub fn offside_line(opp: &[Vec2], ball_x: f32, halfway_x: f32) -> f32 {
     let (mut first, mut second) = (f32::MIN, f32::MIN);
     for o in opp {
+        if is_parked(*o) {
+            continue;
+        }
         let x = o.x;
         if x > first {
             second = first;

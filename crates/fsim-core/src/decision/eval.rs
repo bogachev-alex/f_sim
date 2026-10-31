@@ -169,6 +169,10 @@ pub fn reception_probability(ctx: &Ctx, control_skill: f32, rel_speed: f32, pres
 
 /// Время прибытия соперника `j` в точку.
 fn opp_arrival(ctx: &Ctx, j: usize, p: Vec2) -> f32 {
+    // Удалённый соперник не участвует в перехвате.
+    if crate::rules::is_parked(ctx.opp_pos[j]) {
+        return f32::MAX;
+    }
     // Соперник, который уже в зоне досягаемости точки, реагировать не должен: он
     // перехватывает мяч мгновенно.
     let react = if ctx.opp_pos[j].distance(p) < ctx.cfg.control.reach_m {
@@ -200,7 +204,11 @@ fn control_at(ctx: &Ctx, p: Vec2, t_own: f32) -> f32 {
 /// Цена потери мяча в точке: ценность позиции для соперника и число соперников впереди мяча.
 fn loss_cost(ctx: &Ctx, p: Vec2) -> f32 {
     let ut = &ctx.cfg.utility;
-    let ahead = ctx.opp_pos.iter().filter(|o| o.x < p.x).count() as f32;
+    let ahead = ctx
+        .opp_pos
+        .iter()
+        .filter(|o| !crate::rules::is_parked(**o) && o.x < p.x)
+        .count() as f32;
     (ut.loss_base + ctx.xt.for_opponent(p)) * (1.0 + ut.ahead_gain * ahead)
 }
 

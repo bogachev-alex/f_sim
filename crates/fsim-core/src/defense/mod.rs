@@ -31,6 +31,8 @@ pub const DUTY_CHASE: u8 = 9;
 pub const NO_REF: u8 = 255;
 
 const OUTFIELD: usize = STARTERS - 1;
+/// Стоимость назначения удалённому игроку: он всё равно стоит за полем.
+const PARKED_COST_S: f32 = 1.0e6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assignment {
@@ -170,6 +172,7 @@ impl DefenseState {
                 .def_pos
                 .iter()
                 .skip(1)
+                .filter(|p| !crate::rules::is_parked(**p))
                 .any(|p| p.distance(inp.ball) <= cfg.press.engage_radius_m);
         let zone_ok = inp.ball.x <= zone_x;
         if zone_ok && self.trigger_fired(cfg, team, inp) {
@@ -240,7 +243,10 @@ impl DefenseState {
         // Иначе встаём на линию ближайшего паса: к ближайшему партнёру владельца.
         let mut best = (f32::MAX, Vec2::X);
         for (i, &p) in inp.att_pos.iter().enumerate() {
-            if i == inp.owner || inp.attackers.slots[i].group == Group::Keeper {
+            if i == inp.owner
+                || inp.attackers.slots[i].group == Group::Keeper
+                || crate::rules::is_parked(p)
+            {
                 continue;
             }
             let d = o.distance(p);
@@ -257,7 +263,7 @@ impl DefenseState {
         let o = inp.att_pos[inp.owner];
         let mut n = 0;
         for i in 0..STARTERS {
-            if i != inp.owner {
+            if i != inp.owner && !crate::rules::is_parked(inp.att_pos[i]) {
                 out[n] = i;
                 n += 1;
             }
@@ -365,6 +371,7 @@ impl DefenseState {
             for i in 0..STARTERS {
                 if i != inp.owner
                     && inp.attackers.slots[i].group != Group::Keeper
+                    && !crate::rules::is_parked(inp.att_pos[i])
                     && inp.att_pos[i].x <= depth
                 {
                     order[n] = i;
@@ -402,13 +409,36 @@ impl DefenseState {
             };
         }
 
-        // ---- матрица стоимости 10 × (S + 10) ----
-        let n_cols = n_spec + OUTFIELD;
+        // ---- матрица стоимости: особые, свободные зоны и фиктивный столбец ----
+        let mut parked = [false; STARTERS];
+        for (slot, p) in parked.iter_mut().enumerate().skip(1) {
+            *p = crate::rules::is_parked(inp.def_pos[slot]);
+        }
+        let mut zones = [0usize; OUTFIELD];
+        let mut n_zone = 0usize;
+        for (j, &park) in parked.iter().enumerate().skip(1) {
+            if !park {
+                zones[n_zone] = j;
+                n_zone += 1;
+            }
+        }
+        let n_real = n_spec + n_zone;
+        let n_cols = (n_real + 1).clamp(OUTFIELD, MAX_COLS);
+        let n_dummy = n_cols - n_real;
         let mut cm = CostMatrix::new(OUTFIELD, n_cols);
         let stick = lerp(a.stick_max_s, a.stick_min_s, team.communication());
         let cb_may_press = st.press_intensity >= a.cb_press_threshold;
         for r in 0..OUTFIELD {
             let slot = r + 1;
+            if parked[slot] {
+                for c in 0..n_real {
+                    cm.set(r, c, PARKED_COST_S);
+                }
+                for d in 0..n_dummy {
+                    cm.set(r, n_real + d, 0.0);
+                }
+                continue;
+            }
             let (pos, vel) = (inp.def_pos[slot], inp.def_vel[slot]);
             let body = &team.body[slot];
             let group = team.slots[slot].group;
@@ -431,7 +461,7 @@ impl DefenseState {
                 }
                 cm.set(r, c, cost - a.special_bonus_s);
             }
-            for j in 1..STARTERS {
+            for (zi, &j) in zones[..n_zone].iter().enumerate() {
                 let mut cost = time_to_reach(pos, vel, body, a.react_s, inp.anchors[j]);
                 if j != slot {
                     cost += a.swap_base_s;
@@ -442,19 +472,27 @@ impl DefenseState {
                 if prev.kind == DUTY_ZONAL && prev.reference as usize == j {
                     cost -= stick;
                 }
-                cm.set(r, n_spec + j - 1, cost);
+                cm.set(r, n_spec + zi, cost);
+            }
+            for d in 0..n_dummy {
+                cm.set(r, n_real + d, PARKED_COST_S);
             }
         }
         let mut col = [0usize; MAX_ROWS];
         solve(&cm, &mut col);
-        for (r, &c) in col.iter().take(OUTFIELD).enumerate() {
-            self.assign[r + 1] = if c < n_spec {
+        for (r, &c) in col[..OUTFIELD].iter().enumerate() {
+            let slot = r + 1;
+            self.assign[slot] = if parked[slot] {
+                Assignment::ZONAL_NONE
+            } else if c < n_spec {
                 specials[c]
-            } else {
+            } else if c < n_real {
                 Assignment {
                     kind: DUTY_ZONAL,
-                    reference: (c - n_spec + 1) as u8,
+                    reference: zones[c - n_spec] as u8,
                 }
+            } else {
+                Assignment::ZONAL_NONE
             };
         }
         self.assign[0] = Assignment::ZONAL_NONE;
@@ -471,6 +509,12 @@ impl DefenseState {
             + 1;
         let press_t = self.press_target(cfg, inp);
         for slot in 0..STARTERS {
+            if crate::rules::is_parked(inp.def_pos[slot]) {
+                plan.kind[slot] = DUTY_NONE;
+                plan.target_player[slot] = NO_REF;
+                plan.target[slot] = inp.def_pos[slot];
+                continue;
+            }
             let a = self.assign[slot];
             plan.kind[slot] = a.kind;
             plan.target_player[slot] = NO_REF;
@@ -512,6 +556,9 @@ pub fn select_owner(
 ) -> usize {
     let mut best = (f32::MAX, 0usize);
     for (i, p) in att_pos.iter().enumerate() {
+        if crate::rules::is_parked(*p) {
+            continue;
+        }
         let d = p.distance(ball);
         if d < best.0 {
             best = (d, i);

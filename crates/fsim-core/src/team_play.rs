@@ -154,6 +154,14 @@ impl TeamPlay {
                 &self.lines[k].dev,
                 &mut self.anchors[k],
             );
+            // Удалённый игрок стоит за полем: его якорь — маркер, а не место в форме.
+            for (i, a) in self.anchors[k].iter_mut().enumerate() {
+                let n = k * SLOTS + i;
+                let wp = Vec2::new(world.players.pos_x[n], world.players.pos_y[n]);
+                if crate::rules::is_parked(wp) {
+                    *a = world_to_team(k, wp, half_len);
+                }
+            }
             if self.offside_clamp && self.have_offside {
                 let opp_line =
                     world_to_team(k, Vec2::new(world.teams[1 - k].offside_x, 0.0), half_len).x;
@@ -181,12 +189,11 @@ impl TeamPlay {
             let (mut lo, mut second) = (f32::MAX, f32::MAX);
             for i in 0..SLOTS {
                 let n = k * SLOTS + i;
-                let x = world_to_team(
-                    k,
-                    Vec2::new(world.players.pos_x[n], world.players.pos_y[n]),
-                    half_len,
-                )
-                .x;
+                let wp = Vec2::new(world.players.pos_x[n], world.players.pos_y[n]);
+                if crate::rules::is_parked(wp) {
+                    continue;
+                }
+                let x = world_to_team(k, wp, half_len).x;
                 if x < lo {
                     second = lo;
                     lo = x;
@@ -293,7 +300,12 @@ impl TeamPlay {
     pub fn clear_duties(&mut self, world: &mut World) {
         let p = &mut world.players;
         for n in 0..crate::world::PLAYERS {
-            p.duty[n] = if n % SLOTS == 0 { 0 } else { DUTY_ZONAL };
+            let parked = crate::rules::is_parked(Vec2::new(p.pos_x[n], p.pos_y[n]));
+            p.duty[n] = if n % SLOTS == 0 || parked {
+                0
+            } else {
+                DUTY_ZONAL
+            };
             p.duty_ref[n] = NO_REF;
         }
         self.plans = [Plan::new(), Plan::new()];
@@ -324,6 +336,15 @@ impl TeamPlay {
                 let target = Vec2::new(p.anchor_x[n], p.anchor_y[n]);
                 let mut pos = Vec2::new(p.pos_x[n], p.pos_y[n]);
                 let mut vel = Vec2::new(p.vel_x[n], p.vel_y[n]);
+                // Удалённый игрок не возвращается в игру и не идёт к якорю.
+                if crate::rules::is_parked(pos) {
+                    p.target_x[n] = pos.x;
+                    p.target_y[n] = pos.y;
+                    p.speed_cap[n] = 0.0;
+                    p.vel_x[n] = 0.0;
+                    p.vel_y[n] = 0.0;
+                    continue;
+                }
                 let dist = (target - pos).length();
                 let cap = if mods.urgent[n] {
                     world.body[n].max_speed

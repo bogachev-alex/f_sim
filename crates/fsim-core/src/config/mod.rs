@@ -13,6 +13,7 @@ mod match_rules;
 mod perf;
 mod physics;
 mod positioning;
+mod referee;
 mod roles;
 mod rules;
 mod sandbox;
@@ -37,6 +38,7 @@ pub use physics::PhysicsConfig;
 pub use positioning::{
     AttackShape, DefenseShape, KeeperShape, LineScatter, PhaseTiming, PositioningConfig, Steering,
 };
+pub use referee::RefereeConfig;
 pub use roles::{PhaseOffset, Role, RunBias};
 pub use rules::{OffsideConfig, RulesConfig};
 pub use sandbox::SandboxConfig;
@@ -175,6 +177,7 @@ pub struct Config {
     pub context: ContextConfig,
     pub match_rules: MatchConfig,
     pub rules: RulesConfig,
+    pub referee: RefereeConfig,
     pub xt: XtGrid,
     /// Стили по имени файла в `config/styles/`.
     pub styles: BTreeMap<String, Style>,
@@ -209,6 +212,7 @@ impl Config {
         let context = ContextConfig::from_json(&src.read("context.json")?)?;
         let match_rules = MatchConfig::from_json(&src.read("match.json")?)?;
         let rules = RulesConfig::from_json(&src.read("rules.json")?)?;
+        let referee = RefereeConfig::from_json(&src.read("referee.json")?)?;
         let mut decision = DecisionConfig::from_json(&src.read("decision.json")?)?;
         decision.offside = rules.offside.clone();
         let xt = XtGrid::from_json(&src.read("xt_grid.json")?)?;
@@ -244,6 +248,7 @@ impl Config {
             context,
             match_rules,
             rules,
+            referee,
             xt,
             styles,
             roles,

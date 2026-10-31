@@ -56,6 +56,44 @@ pub struct GoalKickConfig {
     pub opp_line_inset_m: f32,
 }
 
+/// Строка таблицы размера стенки: до `max_m` метров до центра ворот — `n` игроков.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WallRow {
+    pub max_m: f32,
+    pub n: u32,
+}
+
+/// Штрафной (`REQ-M6-006`): исполнитель, стенка, вратарь и удар поверх стенки.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreeKickConfig {
+    /// Радиус поиска исполнителя, м.
+    pub taker_search_m: f32,
+    /// Таблица размера стенки по расстоянию до центра ворот, м.
+    pub wall: Vec<WallRow>,
+    /// Шаг между игроками стенки, м.
+    pub wall_spacing_m: f32,
+    /// Сдвиг стенки к ближней штанге, м.
+    pub wall_shift_m: f32,
+    /// Вес близости при выборе игроков в стенку: `height_m − bias × d`.
+    pub wall_proximity_bias: f32,
+    /// Смещение вратаря к дальней штанге, м.
+    pub keeper_shift_m: f32,
+    /// Глубина вратаря от линии ворот, м.
+    pub keeper_depth_m: f32,
+    /// Предельная дистанция удара с прямого штрафного, м.
+    pub shot_max_m: f32,
+    /// Смещение точки удара над стенкой, м.
+    pub loft_margin_m: f32,
+    /// Добавочная вертикальная ошибка удара поверх стенки, м.
+    pub vertical_sigma_m: f32,
+    /// Доля скрытого стенкой створа, которую снимает навесной удар, на единицу навыка.
+    pub loft_over_wall: f32,
+    /// Смещение «ложного» бьющего рядом с исполнителем, м.
+    pub dummy_offset_m: f32,
+}
+
 /// Угловой (`REQ-M6-006`): число идущих в штрафную, остающиеся сзади, точки зон и подача.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -122,6 +160,7 @@ pub struct SetPiecesConfig {
     pub throw_in: ThrowInConfig,
     pub goal_kick: GoalKickConfig,
     pub corner: CornerConfig,
+    pub free_kick: FreeKickConfig,
 }
 
 impl SetPiecesConfig {
@@ -244,6 +283,52 @@ impl SetPiecesConfig {
             k.six_yard_x_m as f64,
             k.edge_box_x_m as f64,
         )?;
+        let q = &c.free_kick;
+        for (name, v, lo, hi) in [
+            ("free_kick.taker_search_m", q.taker_search_m, 1.0, 80.0),
+            ("free_kick.wall_spacing_m", q.wall_spacing_m, 0.2, 3.0),
+            ("free_kick.wall_shift_m", q.wall_shift_m, 0.0, 3.0),
+            (
+                "free_kick.wall_proximity_bias",
+                q.wall_proximity_bias,
+                0.0,
+                0.2,
+            ),
+            ("free_kick.keeper_shift_m", q.keeper_shift_m, 0.0, 5.0),
+            ("free_kick.keeper_depth_m", q.keeper_depth_m, 0.0, 10.0),
+            ("free_kick.shot_max_m", q.shot_max_m, 5.0, 60.0),
+            ("free_kick.loft_margin_m", q.loft_margin_m, 0.0, 3.0),
+            ("free_kick.vertical_sigma_m", q.vertical_sigma_m, 0.0, 5.0),
+            ("free_kick.loft_over_wall", q.loft_over_wall, 0.0, 1.0),
+            ("free_kick.dummy_offset_m", q.dummy_offset_m, 0.0, 5.0),
+        ] {
+            check_range(FILE, name, v as f64, lo, hi)?;
+        }
+        if q.wall.is_empty() {
+            return Err(ConfigError::Invalid {
+                file: FILE.into(),
+                msg: "free_kick.wall: пустая таблица".into(),
+            });
+        }
+        let mut prev = 0.0f64;
+        for (i, row) in q.wall.iter().enumerate() {
+            let name = format!("free_kick.wall[{i}].max_m");
+            check_range(FILE, &name, row.max_m as f64, 1.0, 80.0)?;
+            check_range(
+                FILE,
+                &format!("free_kick.wall[{i}].n"),
+                row.n as f64,
+                0.0,
+                10.0,
+            )?;
+            if i > 0 && (row.max_m as f64) <= prev {
+                return Err(ConfigError::Invalid {
+                    file: FILE.into(),
+                    msg: format!("free_kick.wall: max_m не возрастает на строке {i}"),
+                });
+            }
+            prev = row.max_m as f64;
+        }
         Ok(c)
     }
 }

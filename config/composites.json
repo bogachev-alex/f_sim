@@ -6,6 +6,7 @@
   "dribble":      { "dribbling": 0.40, "agility": 0.20, "acceleration": 0.15, "technique": 0.15, "balance": 0.10 },
   "finish":       { "finishing": 0.50, "composure": 0.20, "technique": 0.15, "off_the_ball": 0.15 },
   "long_shot":    { "long_shots": 0.60, "technique": 0.25, "composure": 0.15 },
+  "free_kick":    { "free_kicks": 0.60, "technique": 0.25, "composure": 0.15 },
   "tackle":       { "tackling": 0.45, "positioning": 0.20, "strength": 0.15, "aggression": 0.10, "bravery": 0.10 },
   "aerial":       { "jumping_reach": 0.35, "heading": 0.35, "strength": 0.20, "bravery": 0.10 },
   "shield":       { "strength": 0.45, "balance": 0.30, "technique": 0.25 },

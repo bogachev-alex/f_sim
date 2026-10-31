@@ -51,7 +51,7 @@
     "short_inside_m": 4.0,
     "cutback_x_m": 14.0,
     "cutback_width_m": 6.0,
-    "taker_search_m": 30.0,
+    "taker_search_m": 11.0,
     "keeper_depth_m": 2.5,
     "zone_defenders": 2,
     "post_defenders": 2,
@@ -60,5 +60,24 @@
     "delivery_accuracy_gain": 1.0,
     "delivery_short_bonus": 0.25,
     "delivery_keeper_cost": 0.15
+  },
+  "free_kick": {
+    "taker_search_m": 11.0,
+    "wall": [
+      { "max_m": 16.0, "n": 5 },
+      { "max_m": 22.0, "n": 4 },
+      { "max_m": 28.0, "n": 3 },
+      { "max_m": 35.0, "n": 2 }
+    ],
+    "wall_spacing_m": 0.55,
+    "wall_shift_m": 0.4,
+    "wall_proximity_bias": 0.015,
+    "keeper_shift_m": 1.2,
+    "keeper_depth_m": 1.0,
+    "shot_max_m": 32.0,
+    "loft_margin_m": 0.3,
+    "vertical_sigma_m": 1.1,
+    "loft_over_wall": 0.7,
+    "dummy_offset_m": 1.2
   }
 }

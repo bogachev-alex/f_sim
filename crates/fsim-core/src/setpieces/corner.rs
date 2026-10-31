@@ -36,14 +36,14 @@ pub(super) fn apply(input: &LayoutInput, l: &mut Layout) {
     place_defense(input, side, pitch, cfg, l);
 }
 
-fn attackers(style: &crate::config::Style, cfg: &CornerConfig) -> usize {
+pub(super) fn attackers(style: &crate::config::Style, cfg: &CornerConfig) -> usize {
     let shape = 0.5 * (style.directness + style.final_third.crosses);
     let n = cfg.attackers_base as i32
         + libm::roundf(cfg.attackers_style_gain * (shape - 0.5) * 2.0) as i32;
     n.clamp(cfg.attackers_min as i32, cfg.attackers_max as i32) as usize
 }
 
-fn rest_defenders(style: &crate::config::Style, cfg: &CornerConfig) -> usize {
+pub(super) fn rest_defenders(style: &crate::config::Style, cfg: &CornerConfig) -> usize {
     let n = cfg.rest_defenders as i32
         + libm::roundf(
             cfg.rest_counter_gain * style.counter_attack
@@ -54,7 +54,7 @@ fn rest_defenders(style: &crate::config::Style, cfg: &CornerConfig) -> usize {
 
 /// Готовые точки атакующих: ближняя штанга, центр вратарской, пенальти, дальняя штанга, край
 /// штрафной и две дополнительные точки для набегающих.
-fn attack_anchors(side: f32, pitch: PitchDims, cfg: &CornerConfig) -> [Vec2; SLOTS] {
+pub(super) fn attack_anchors(side: f32, pitch: PitchDims, cfg: &CornerConfig) -> [Vec2; SLOTS] {
     let goal = pitch.length_m;
     let mut a = [Vec2::ZERO; SLOTS];
     a[0] = Vec2::new(goal - cfg.post_x_m, side * cfg.near_post_y_m);
@@ -68,7 +68,11 @@ fn attack_anchors(side: f32, pitch: PitchDims, cfg: &CornerConfig) -> [Vec2; SLO
 }
 
 /// Лучший по (рост, `aerial`) среди полевых, кроме исполнителя.
-fn best_attacker(team: &TeamSetup, chosen: &[bool; SLOTS], taker: usize) -> Option<usize> {
+pub(super) fn best_attacker(
+    team: &TeamSetup,
+    chosen: &[bool; SLOTS],
+    taker: usize,
+) -> Option<usize> {
     let mut best: Option<(f32, usize)> = None;
     for (i, &is_chosen) in chosen.iter().enumerate().skip(1) {
         if i == taker || is_chosen || is_keeper(team, i) {
@@ -115,7 +119,7 @@ fn place_short_option(
 }
 
 /// Остающиеся сзади: глубже средней линии, парами по ширине.
-fn place_rest(
+pub(super) fn place_rest(
     team: &TeamSetup,
     chosen: &[bool; SLOTS],
     taker: usize,
@@ -185,7 +189,7 @@ fn next_free(used: &[bool; SLOTS], l: &Layout) -> Option<usize> {
 }
 
 /// Опека атакующих в штрафной: ближайший свободный защитник, доля `marking` от зоны к игроку.
-fn mark_attackers(
+pub(super) fn mark_attackers(
     input: &LayoutInput,
     pitch: PitchDims,
     cfg: &CornerConfig,

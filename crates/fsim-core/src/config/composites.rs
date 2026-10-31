@@ -6,12 +6,16 @@ const FILE: &str = "composites.json";
 const WEIGHT_SUM_TOL: f64 = 1e-5;
 
 /// Навык → (атрибут → вес). `BTreeMap`: порядок обхода фиксирован.
+/// Поле `1` — композит штрафных (`REQ-M6-006`), вынесенный из базовой карты навыков.
 #[derive(Debug, Clone)]
-pub struct Composites(pub BTreeMap<String, BTreeMap<String, f32>>);
+pub struct Composites(
+    pub BTreeMap<String, BTreeMap<String, f32>>,
+    pub BTreeMap<String, f32>,
+);
 
 impl Composites {
     pub fn from_json(json: &str, attrs: &Attributes) -> Result<Self, ConfigError> {
-        let map: BTreeMap<String, BTreeMap<String, f32>> = parse(FILE, json)?;
+        let mut map: BTreeMap<String, BTreeMap<String, f32>> = parse(FILE, json)?;
         for (skill, weights) in &map {
             let mut sum = 0.0f64;
             for (attr, &w) in weights {
@@ -31,6 +35,7 @@ impl Composites {
                 });
             }
         }
-        Ok(Composites(map))
+        let free_kick = map.remove("free_kick").unwrap_or_default();
+        Ok(Composites(map, free_kick))
     }
 }

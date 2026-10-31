@@ -7,11 +7,13 @@ use crate::rules::RestartKind;
 use glam::Vec2;
 
 mod corner;
+mod free_kick;
 mod goal_kick;
 mod throw_in;
 mod util;
 
 pub use corner::{choose_delivery, zone_point, Delivery, ZONE_COUNT};
+pub use free_kick::{choose_taker, shot_scale, wall_size, WALL_DISTANCE_M};
 
 pub const SLOTS: usize = 11;
 /// Глубина штрафной площади от линии ворот, м.
@@ -50,6 +52,10 @@ pub struct Layout {
     /// Слоты короткого, среднего и длинного вариантов; `usize::MAX`, если нет.
     pub outlets: [usize; 3],
     pub markers: usize,
+    /// Битовая маска слотов соперника в стенке.
+    pub wall: u16,
+    /// Слот «ложного» бьющего; `usize::MAX`, если нет.
+    pub dummy: usize,
 }
 
 /// Индекс статистики розыгрыша: прямые и непрямые штрафные делят одну строку.
@@ -82,6 +88,8 @@ pub fn layout(kind: RestartKind, input: &LayoutInput) -> Layout {
         opp: *input.opp,
         outlets: [usize::MAX; 3],
         markers: 0,
+        wall: 0,
+        dummy: usize::MAX,
     };
     match kind {
         RestartKind::ThrowIn => {
@@ -105,6 +113,9 @@ pub fn layout(kind: RestartKind, input: &LayoutInput) -> Layout {
             );
         }
         RestartKind::Corner => corner::apply(input, &mut l),
+        RestartKind::DirectFreeKick | RestartKind::IndirectFreeKick => {
+            free_kick::apply(kind, input, &mut l);
+        }
         _ => {}
     }
     l

@@ -200,7 +200,7 @@ pub fn decide_with_intent(
     let mut top = [Candidate::EMPTY; 8];
     let mut m = 0;
     for c in all[..keep1].iter_mut() {
-        eval::evaluate(ctx, pressure, c, intent.offside_exempt);
+        eval::evaluate(ctx, pressure, c, intent.offside_exempt, intent.shot_scale);
         // Один ход вперёд: продолжение возможно только при успешном приёме паса.
         if gamma > 0.0 {
             c.u += gamma * c.p * lookahead::second_move(ctx, c);
@@ -315,7 +315,7 @@ pub fn explain(ctx: &Ctx) -> Vec<(Candidate, PassTerms)> {
     all[..keep]
         .iter_mut()
         .map(|c| {
-            eval::evaluate(ctx, pressure, c, false);
+            eval::evaluate(ctx, pressure, c, false, 1.0);
             if gamma > 0.0 {
                 c.u += gamma * c.p * lookahead::second_move(ctx, c);
             }

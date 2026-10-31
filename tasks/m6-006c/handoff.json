@@ -1,0 +1,50 @@
+{
+  "task": "m6-006c",
+  "status": "done",
+  "summary": "Реализованы прямые/непрямые штрафные: выбор исполнителя, стенка по дистанции, вратарь на дальней стороне, навесная группа; решение с запретом удара для непрямых и shot_scale от стенки; удар поверх стенки, статистика free_kicks/fk_shots/fk_goals/wall_blocks, строка в CLI. Golden GOLDEN_MATCH обновлён. verify fast/full pass, alloc ok, матч 0.34 c. Seed 1: штрафные A прямых 26 (ударов 2, голов 0), непрямых 8; B прямых 23 (ударов 1, голов 0), непрямых 9.",
+  "commit": "cb60055",
+  "branch": "feat/m6-006c",
+  "files": [
+    "config/composites.json",
+    "config/setpieces.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/composites.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/setpieces.rs",
+    "crates/fsim-core/src/decision/eval.rs",
+    "crates/fsim-core/src/decision/intent.rs",
+    "crates/fsim-core/src/decision/mod.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/setpieces.rs",
+    "crates/fsim-core/src/setpieces/corner.rs",
+    "crates/fsim-core/src/setpieces/free_kick.rs",
+    "crates/fsim-core/src/skills.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_free_kick_play.rs",
+    "crates/fsim-core/tests/new_free_kicks.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-006",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Композит free_kick вынесен во второе поле Composites: базовая карта сохранена, чтобы read-only тест счётчика композитов остался валидным."
+  ]
+}

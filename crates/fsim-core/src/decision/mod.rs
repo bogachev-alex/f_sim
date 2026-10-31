@@ -125,6 +125,7 @@ impl Ctx<'_> {
         let sum: f32 = self
             .opp_pos
             .iter()
+            .filter(|o| !crate::rules::is_parked(**o))
             .map(|o| (1.0 - o.distance(p) / r).max(0.0))
             .sum();
         (sum / PRESSURE_NORM).min(1.0)

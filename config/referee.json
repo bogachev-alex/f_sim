@@ -1,0 +1,38 @@
+{
+  "behind_cone_deg": 100.0,
+  "restart_dead_s": 0.4,
+  "foul": {
+    "base": -3.2,
+    "aggression_gain": 1.6,
+    "temperament_gain": 0.8,
+    "behind_gain": 1.5,
+    "fatigue_gain": 1.0,
+    "lost_gain": 1.2,
+    "skill_gain": 1.5
+  },
+  "call": {
+    "base": 0.55,
+    "strictness_gain": 0.6,
+    "home_bias_gain": 0.45,
+    "min": 0.02,
+    "max": 0.98
+  },
+  "advantage": {
+    "duration_s": 2.0,
+    "min_tendency": 0.5
+  },
+  "card": {
+    "base": 0.25,
+    "aggression_gain": 0.5,
+    "temperament_gain": 0.4,
+    "behind_gain": 0.5,
+    "fatigue_gain": 0.3,
+    "lost_gain": 0.3,
+    "skill_gain": 0.25,
+    "yellow_threshold": 1.34,
+    "red_threshold": 2.3,
+    "strictness_shift": 0.35,
+    "morale_loss": 0.08,
+    "confidence_loss": 0.06
+  }
+}

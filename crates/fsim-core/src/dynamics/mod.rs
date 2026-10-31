@@ -317,11 +317,18 @@ impl Dynamics {
         self.morale[team] = model::clamp01(self.morale[team] - model::morale_conceded(lead, cfg));
     }
 
-    /// Карточка: пока не вызывается (карточки появятся позже).
-    #[allow(dead_code)]
-    pub fn on_card(&mut self, team: usize, slot: usize, cfg: &DynamicsConfig) {
-        self.bump(team, slot, -cfg.confidence.bad_touch_loss, cfg);
-        self.morale[team] = model::clamp01(self.morale[team] - cfg.morale.conceded_loss * 0.5);
+    /// Карточка: падение уверенности игрока и морали команды. Коэффициенты — из `referee.json`,
+    /// чтобы не менять формат `dynamics.json`.
+    pub fn on_card(
+        &mut self,
+        team: usize,
+        slot: usize,
+        morale_loss: f32,
+        confidence_loss: f32,
+        cfg: &DynamicsConfig,
+    ) {
+        self.bump(team, slot, -confidence_loss, cfg);
+        self.morale[team] = model::clamp01(self.morale[team] - morale_loss);
     }
 
     /// Средняя усталость полевых игроков команды.

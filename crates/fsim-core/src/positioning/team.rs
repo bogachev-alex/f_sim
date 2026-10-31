@@ -52,6 +52,8 @@ pub struct TeamSetup {
     pub mental: [Mental; STARTERS],
     /// Дополнительные атрибуты динамики после кривых: усталость, форма, лидерство.
     pub dyn_attrs: [DynAttrs; STARTERS],
+    /// Черта `temperament`: склонность к грубым действиям под давлением.
+    pub temperament: [f32; STARTERS],
     pub cohesion: f32,
     pub familiarity: f32,
 }
@@ -183,6 +185,7 @@ impl TeamSetup {
         let mut skills = [Skills::default(); STARTERS];
         let mut mental = [Mental::default(); STARTERS];
         let mut dyn_attrs = [DynAttrs::default(); STARTERS];
+        let mut temperament = [0.0; STARTERS];
         for i in 0..STARTERS {
             body[i] = BodyParams::from_attrs(&attrs[i], &curves, &cfg.physics);
             concentration[i] =
@@ -193,6 +196,7 @@ impl TeamSetup {
             teamwork[i] = curves.eval(Attr::teamwork, attrs[i][Attr::teamwork as usize]);
             skills[i] = Skills::from_attrs(&attrs[i], &curves, &cfg.composites);
             mental[i] = Mental::from_attrs(&attrs[i], &curves);
+            temperament[i] = curves.eval(Attr::temperament, attrs[i][Attr::temperament as usize]);
             let e = |a: Attr| curves.eval(a, attrs[i][a as usize]);
             dyn_attrs[i] = DynAttrs {
                 stamina: e(Attr::stamina),
@@ -217,6 +221,7 @@ impl TeamSetup {
             skills,
             mental,
             dyn_attrs,
+            temperament,
             cohesion: cfg.positioning.line.default_cohesion,
             familiarity: cfg.positioning.line.default_familiarity,
         })

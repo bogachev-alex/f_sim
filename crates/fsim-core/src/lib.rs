@@ -19,6 +19,7 @@ pub mod metrics;
 pub mod physics;
 pub mod pitch_control;
 pub mod positioning;
+pub mod referee;
 pub mod rng;
 pub mod rules;
 pub mod runs;

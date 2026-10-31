@@ -16,6 +16,7 @@ pub(super) fn dist_to_segment(p: Vec2, a: Vec2, b: Vec2) -> f32 {
 pub(super) fn lane_gap(ctx: &Ctx, a: Vec2, b: Vec2) -> f32 {
     ctx.opp_pos
         .iter()
+        .filter(|o| !crate::rules::is_parked(**o))
         .map(|&o| dist_to_segment(o, a, b))
         .fold(f32::MAX, f32::min)
 }
@@ -23,6 +24,7 @@ pub(super) fn lane_gap(ctx: &Ctx, a: Vec2, b: Vec2) -> f32 {
 fn nearest_opp(ctx: &Ctx, p: Vec2) -> f32 {
     ctx.opp_pos
         .iter()
+        .filter(|o| !crate::rules::is_parked(**o))
         .map(|&o| o.distance(p))
         .fold(f32::MAX, f32::min)
 }
@@ -30,7 +32,7 @@ fn nearest_opp(ctx: &Ctx, p: Vec2) -> f32 {
 /// Линия защитников соперника: `X` предпоследнего по глубине соперника.
 pub(super) fn opp_line_x(ctx: &Ctx) -> f32 {
     let (mut hi, mut second) = (f32::MIN, f32::MIN);
-    for o in ctx.opp_pos {
+    for o in ctx.opp_pos.iter().filter(|o| !crate::rules::is_parked(**o)) {
         if o.x > hi {
             second = hi;
             hi = o.x;
@@ -78,6 +80,10 @@ pub(super) fn generate(ctx: &Ctx, pressure: f32, out: &mut [Candidate; MAX_CANDI
             continue;
         }
         let mate = ctx.mates_pos[j];
+        // Удалённый партнёр — маркер за полем: пасовать ему нельзя.
+        if crate::rules::is_parked(mate) {
+            continue;
+        }
         let dist = me.distance(mate);
         if dist < 2.5 {
             continue;
@@ -181,7 +187,14 @@ pub(super) fn generate(ctx: &Ctx, pressure: f32, out: &mut [Candidate; MAX_CANDI
     }
     // Вынос у своих ворот под давлением: на фланг, где меньше соперников.
     if me.x <= cfg.clearance_zone_m {
-        let side = if ctx.opp_pos.iter().map(|o| o.y).sum::<f32>() >= 0.0 {
+        let side = if ctx
+            .opp_pos
+            .iter()
+            .filter(|o| !crate::rules::is_parked(**o))
+            .map(|o| o.y)
+            .sum::<f32>()
+            >= 0.0
+        {
             -1.0
         } else {
             1.0

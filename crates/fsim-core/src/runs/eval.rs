@@ -21,7 +21,7 @@ const CHECK_BACK_SHARE: f32 = 0.8;
 pub(super) fn best_for(kind: RunKind, inp: &RunsInput, runs: &TeamRuns) -> Option<Candidate> {
     let mut best: Option<Candidate> = None;
     for slot in 1..SLOTS {
-        if slot == inp.carrier || runs.has(slot as u8) {
+        if slot == inp.carrier || runs.has(slot as u8) || crate::rules::is_parked(inp.mates[slot]) {
             continue;
         }
         let Some((target, mut score)) = evaluate(kind, slot, inp) else {
@@ -180,7 +180,7 @@ fn check(slot: usize, inp: &RunsInput) -> Option<(Vec2, f32)> {
 fn channel_gap(opp: &[Vec2; SLOTS], runner: Vec2, width: f32) -> f32 {
     let mut first = (f32::MAX, 0.0);
     let mut second = (f32::MAX, 0.0);
-    for o in opp.iter().skip(1) {
+    for o in opp.iter().skip(1).filter(|o| !crate::rules::is_parked(**o)) {
         let d = o.distance(runner);
         if d < first.0 {
             second = first;
@@ -199,7 +199,10 @@ fn channel_gap(opp: &[Vec2; SLOTS], runner: Vec2, width: f32) -> f32 {
 }
 
 fn nearest_opp(opp: &[Vec2; SLOTS], p: Vec2) -> f32 {
-    opp.iter().map(|o| o.distance(p)).fold(f32::MAX, f32::min)
+    opp.iter()
+        .filter(|o| !crate::rules::is_parked(**o))
+        .map(|o| o.distance(p))
+        .fold(f32::MAX, f32::min)
 }
 
 /// Минимальное расстояние от соперника до отрезка `a`–`b`.
@@ -210,6 +213,7 @@ fn segment_dist(a: Vec2, b: Vec2, opp: &[Vec2; SLOTS]) -> f32 {
         return nearest_opp(opp, a);
     }
     opp.iter()
+        .filter(|o| !crate::rules::is_parked(**o))
         .map(|o| {
             let t = ((*o - a).dot(ab) / len2).clamp(0.0, 1.0);
             o.distance(a + ab * t)

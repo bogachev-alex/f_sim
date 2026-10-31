@@ -1,0 +1,54 @@
+{
+  "task": "m6-005",
+  "status": "done",
+  "summary": "Implemented REQ-M6-005: config/referee.json + RefereeConfig, foul outcomes in duels, strictness/home-bias calls, advantage window, yellow/second-yellow/direct-red cards with dynamics impact, and permanent sent-off parking. Guards cover duels, contact, pressure, decision/runs/defense (dummy Hungarian column), anchors/restarts/offside. Added stats, last_foul/last_card, debug_send_off, CLI output and tests new_referee*. Seed 1 (90 min): A fouls 22, YC 0, RC 0; B fouls 34, YC 3, RC 1. Golden updated once; full match 0.36 s.",
+  "commit": "c64ad4e",
+  "branch": "feat/m6-005",
+  "files": [
+    "config/referee.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/referee.rs",
+    "crates/fsim-core/src/decision/candidates.rs",
+    "crates/fsim-core/src/decision/eval.rs",
+    "crates/fsim-core/src/decision/mod.rs",
+    "crates/fsim-core/src/defense/mod.rs",
+    "crates/fsim-core/src/dynamics/mod.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/positioning/team.rs",
+    "crates/fsim-core/src/referee.rs",
+    "crates/fsim-core/src/rules.rs",
+    "crates/fsim-core/src/runs/eval.rs",
+    "crates/fsim-core/src/team_play.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_referee.rs",
+    "crates/fsim-core/tests/new_referee_match.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-005",
+      "note": "Fouls, calls, advantage, cards and permanent send-offs covered by new pure and full-match tests.",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "temperament is stored in TeamSetup (positioning/team.rs) rather than DynAttrs: read-only new_dynamics.rs constructs DynAttrs with a literal, so adding a field would break compilation. Values use the same attribute curve."
+  ]
+}

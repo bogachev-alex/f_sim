@@ -298,6 +298,14 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.walls[k],
                     s.forward_chains[k]
                 );
+                println!(
+                    "судья {}: фолов {}, ЖК {}, КК {}, преимуществ {}",
+                    ["A", "B"][k],
+                    s.fouls[k],
+                    s.yellows[k],
+                    s.reds[k],
+                    s.advantages[k]
+                );
                 let r = s.runs_started[k];
                 println!(
                     "рывки {}: за спину {}, наложение {}, открывание {}, получено {}",

@@ -22,6 +22,7 @@ files!(
     "defense.json",
     "decision.json",
     "dynamics.json",
+    "match.json",
     "xt_grid.json",
     "styles/balanced.json",
     "styles/direct_long_ball.json",

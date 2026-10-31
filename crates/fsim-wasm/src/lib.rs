@@ -341,7 +341,7 @@ impl Engine {
                 sim.sink_mut().take()
             }
             Inner::Live(m) => {
-                while m.world.tick < target {
+                while m.world.tick < target && !m.is_finished() {
                     let block = debug::block(m);
                     m.sink_mut().set_debug(&block);
                     m.step();

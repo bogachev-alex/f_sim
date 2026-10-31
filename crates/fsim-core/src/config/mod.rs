@@ -8,6 +8,7 @@ mod decision;
 mod defense;
 mod dynamics;
 mod formations;
+mod match_rules;
 mod perf;
 mod physics;
 mod positioning;
@@ -27,6 +28,7 @@ pub use decision::{
 pub use defense::{Assign, CounterPress, DefenseConfig, Marking, Owner, Press};
 pub use dynamics::{Confidence, DynamicsConfig, Fatigue, Form, Morale};
 pub use formations::{Formations, Slot};
+pub use match_rules::MatchConfig;
 pub use perf::PerfConfig;
 pub use physics::PhysicsConfig;
 pub use positioning::{
@@ -166,6 +168,7 @@ pub struct Config {
     pub defense: DefenseConfig,
     pub decision: DecisionConfig,
     pub dynamics: DynamicsConfig,
+    pub match_rules: MatchConfig,
     pub xt: XtGrid,
     /// Стили по имени файла в `config/styles/`.
     pub styles: BTreeMap<String, Style>,
@@ -198,6 +201,7 @@ impl Config {
         let defense = DefenseConfig::from_json(&src.read("defense.json")?)?;
         let decision = DecisionConfig::from_json(&src.read("decision.json")?)?;
         let dynamics = DynamicsConfig::from_json(&src.read("dynamics.json")?)?;
+        let match_rules = MatchConfig::from_json(&src.read("match.json")?)?;
         let xt = XtGrid::from_json(&src.read("xt_grid.json")?)?;
 
         let mut styles = BTreeMap::new();
@@ -228,6 +232,7 @@ impl Config {
             defense,
             decision,
             dynamics,
+            match_rules,
             xt,
             styles,
             roles,

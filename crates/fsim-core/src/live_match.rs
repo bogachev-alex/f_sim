@@ -3,7 +3,8 @@
 //! сейвов (M4b), стандартов, судьи и усталости (M6).
 
 use crate::arrival::time_to_reach;
-use crate::config::{Config, DecisionConfig, DynamicsConfig, PhysicsConfig};
+use crate::clock::{MatchClock, Phase};
+use crate::config::{Config, DecisionConfig, DynamicsConfig, MatchConfig, PhysicsConfig};
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
 use crate::defense::{DUTY_CHASE, DUTY_RECEIVE};
 use crate::dynamics::Dynamics;
@@ -85,6 +86,8 @@ pub struct MatchStats {
     pub forward_chains: [u32; 2],
     pub out_of_play: u32,
     pub goals: [u32; 2],
+    /// Добавленное время таймов, с (`REQ-M6-002`); фиксируется на конце тайма.
+    pub added_time_s: [u32; 2],
     /// Смены командного намерения (`REQ-M5-004`) по командам.
     pub intent_changes: [u32; 2],
     /// Принятые решения по видам `decision::Kind` (по порядку объявления).
@@ -154,6 +157,8 @@ pub struct LiveMatch<S: FrameSink> {
     phys: PhysicsConfig,
     dec: DecisionConfig,
     dyn_cfg: DynamicsConfig,
+    match_cfg: MatchConfig,
+    clock: MatchClock,
     dynamics: Dynamics,
     rng: MatchRng,
     sink: S,
@@ -200,6 +205,13 @@ impl<S: FrameSink> LiveMatch<S> {
     pub fn new(seed: u64, cfg: &Config, teams: [TeamSetup; 2], sink: S) -> Self {
         let mut play = TeamPlay::new(cfg, teams);
         play.offside_clamp = true;
+        let hz = cfg.physics.time.tick_hz;
+        let half_ticks = cfg
+            .physics
+            .time
+            .half_minutes
+            .saturating_mul(60)
+            .saturating_mul(hz);
         let mut rng = MatchRng::new(seed);
         let dynamics = Dynamics::new(
             &play.teams,
@@ -238,11 +250,13 @@ impl<S: FrameSink> LiveMatch<S> {
             phys: cfg.physics.clone(),
             dec: cfg.decision.clone(),
             dyn_cfg: cfg.dynamics.clone(),
+            match_cfg: cfg.match_rules.clone(),
+            clock: MatchClock::new(half_ticks),
             dynamics,
             rng,
             sink,
             dt: cfg.physics.dt(),
-            hz: cfg.physics.time.tick_hz,
+            hz,
             lockout: [0; PLAYERS],
             stumble: [0; PLAYERS],
             duel_cd: [0; PLAYERS],
@@ -402,6 +416,12 @@ impl<S: FrameSink> LiveMatch<S> {
 
     /// Один физический тик.
     pub fn step(&mut self) {
+        if self.is_finished() {
+            return;
+        }
+        if matches!(self.state, BallState::Dead { .. }) {
+            self.clock.accumulate(1);
+        }
         self.prev_ball = self.world.ball_pos;
         let paused = matches!(self.state, BallState::Dead { .. });
         self.dynamics
@@ -507,6 +527,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.world.tick += 1;
         self.sync_ball_flags();
         self.sink.frame(self.world.tick, &self.world);
+        self.update_clock();
     }
 
     /// Состояние мяча для кадра визуализатора.
@@ -1015,6 +1036,93 @@ impl<S: FrameSink> LiveMatch<S> {
         self.dynamics.recover(seconds, &self.dyn_cfg);
         self.refresh_team(0);
         self.refresh_team(1);
+    }
+
+    // ---------- часы матча ----------
+
+    /// Часы матча.
+    pub fn clock(&self) -> &MatchClock {
+        &self.clock
+    }
+
+    /// Текущая фаза матча.
+    pub fn phase(&self) -> Phase {
+        self.clock.phase
+    }
+
+    /// Матч сыгран до конца: `step` больше ничего не делает.
+    pub fn is_finished(&self) -> bool {
+        matches!(self.clock.phase, Phase::Finished)
+    }
+
+    fn half_ticks(&self) -> u32 {
+        self.phys
+            .time
+            .half_minutes
+            .saturating_mul(60)
+            .saturating_mul(self.hz)
+    }
+
+    /// Сыграть полный матч: таймы, перерыв и добавленное время.
+    pub fn run_full(&mut self) {
+        let cap_min = self
+            .phys
+            .time
+            .half_minutes
+            .saturating_mul(2)
+            .saturating_add(self.match_cfg.added_max_minutes.saturating_mul(2))
+            .saturating_add(1);
+        let cap = cap_min
+            .saturating_mul(60)
+            .saturating_mul(self.hz)
+            .saturating_add(
+                self.secs_to_ticks(self.match_cfg.hard_stop_s)
+                    .saturating_mul(3),
+            );
+        let mut guard = 0;
+        while !self.is_finished() && guard < cap {
+            self.step();
+            guard += 1;
+        }
+        if !self.is_finished() {
+            self.clock.phase = Phase::Finished;
+        }
+    }
+
+    /// Фиксирует добавленное время и закрывает тайм или матч по часам.
+    fn update_clock(&mut self) {
+        let half = self.clock.half();
+        if !self.clock.added_fixed[half] && self.world.tick >= self.clock.half_end_tick {
+            let added = self.clock.fix_added(&self.match_cfg, self.hz);
+            self.stats.added_time_s[half] = added;
+            let extra = self.clock.added_s[half].saturating_mul(self.hz);
+            self.clock.half_end_tick = self.clock.half_end_tick.saturating_add(extra);
+        }
+        let loose = matches!(self.state, BallState::Dead { .. } | BallState::Loose { .. });
+        let hard = self.secs_to_ticks(self.match_cfg.hard_stop_s);
+        if !self.clock.should_end_half(self.world.tick, loose, hard) {
+            return;
+        }
+        match self.clock.phase {
+            Phase::FirstHalf => self.halftime(),
+            Phase::SecondHalf => self.clock.phase = Phase::Finished,
+            Phase::HalfTime | Phase::Finished => {}
+        }
+    }
+
+    /// Перерыв: восстановление, расстановка и розыгрыш второй тайм другой командой.
+    fn halftime(&mut self) {
+        self.clock.phase = Phase::HalfTime;
+        self.recover(self.match_cfg.halftime_recovery_s);
+        let team = 1 - self.clock.kicked_off_first as usize;
+        self.kickoff(team, true);
+        self.intents = [TeamIntent::INITIAL; 2];
+        self.next_intent = [0; 2];
+        self.runs = [TeamRuns::default(), TeamRuns::default()];
+        self.next_runs = [0; 2];
+        self.clock.stoppage_ticks = 0;
+        self.clock.half_end_tick = self.world.tick.saturating_add(self.half_ticks());
+        self.clock.phase = Phase::SecondHalf;
     }
 
     #[inline(never)]

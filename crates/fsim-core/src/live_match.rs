@@ -6,7 +6,7 @@ use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
 use crate::config::{
     Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig, OffsideConfig,
-    PhysicsConfig, RefereeConfig,
+    PhysicsConfig, RefereeConfig, SetPiecesConfig,
 };
 use crate::context::MatchContext;
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
@@ -22,6 +22,7 @@ use crate::referee::{self, CardEvent, CardKind, FoulEvent, FoulTerms};
 use crate::rng::{MatchRng, Stream};
 use crate::rules::{self, OffsideEvent, RestartKind};
 use crate::runs::{self, RunsInput, TeamRuns};
+use crate::setpieces::{self, PitchDims};
 use crate::sink::FrameSink;
 use crate::team_play::{MoveMods, TeamPlay, SLOTS};
 use crate::value::Xt;
@@ -49,6 +50,14 @@ const PREDICT_POINTS: usize = 16;
 const PREDICT_LENGTH_M: f32 = 45.0;
 /// Мяч считается медленным и ничьим-стоящим ниже этой скорости, м/с.
 const SLOW_BALL_MS: f32 = 0.6;
+/// Первый пас с аута: только в ноги, в пространство или длинный бросок.
+const THROW_IN_MASK: u16 =
+    (1 << Kind::PassFeet as u8) | (1 << Kind::PassSpace as u8) | (1 << Kind::Long as u8);
+/// Первый пас от ворот: в ноги, в пространство, верхом или вынос.
+const GOAL_KICK_MASK: u16 = (1 << Kind::PassFeet as u8)
+    | (1 << Kind::PassSpace as u8)
+    | (1 << Kind::Long as u8)
+    | (1 << Kind::Clearance as u8);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BallState {
@@ -141,6 +150,13 @@ pub struct MatchStats {
     pub reds: [u32; 2],
     /// Сыгранные преимущества (фол не останавливал игру), по командам, которым он выгоден.
     pub advantages: [u32; 2],
+    /// Розыгрыши с остановки по видам (`setpieces::restart_index`) и командам.
+    pub restarts: [[u32; 2]; 5],
+    /// Первый пас после розыгрыша дошёл до партнёра: по видам и командам.
+    pub restart_first_pass_ok: [[u32; 2]; 5],
+    /// Удары от ворот: короткие (в ноги/в пространство) и длинные (верх/вынос).
+    pub goal_kicks_short: [u32; 2],
+    pub goal_kicks_long: [u32; 2],
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -228,6 +244,10 @@ pub struct LiveMatch<S: FrameSink> {
     offside_cfg: OffsideConfig,
     /// Вид текущего розыгрыша с остановки.
     restart_kind: RestartKind,
+    /// Ограничение первого решения после аута или удара от ворот.
+    restart_restrict: Option<(u8, RestartKind)>,
+    /// Первый пас после розыгрыша ещё не дошёл до адресата.
+    restart_pass_live: Option<(u8, usize)>,
     /// Битовая маска слотов партнёров в офсайде на момент текущего паса.
     offside_mask: u16,
     /// Позиции (мир) помеченных на момент паса.
@@ -243,6 +263,7 @@ pub struct LiveMatch<S: FrameSink> {
     pub last_foul: Option<FoulEvent>,
     pub last_card: Option<CardEvent>,
     referee_cfg: RefereeConfig,
+    setpieces_cfg: SetPiecesConfig,
     /// Удалённые игроки: не касаются мяча, стоят за полем и не получают обязанностей.
     sent_off: [bool; PLAYERS],
     /// Жёлтые карточки игрока в матче (вторая — красная).
@@ -363,6 +384,9 @@ impl<S: FrameSink> LiveMatch<S> {
             last_foul: None,
             last_card: None,
             referee_cfg: cfg.referee.clone(),
+            setpieces_cfg: cfg.setpieces.clone(),
+            restart_restrict: None,
+            restart_pass_live: None,
             sent_off: [false; PLAYERS],
             yellows: [0; PLAYERS],
             pending_foul: None,
@@ -386,6 +410,8 @@ impl<S: FrameSink> LiveMatch<S> {
     fn kickoff(&mut self, team: usize, first: bool) {
         self.shot = None;
         self.restart_kind = RestartKind::Kickoff;
+        self.restart_restrict = None;
+        self.restart_pass_live = None;
         self.offside_mask = 0;
         self.offside_exempt = false;
         // Гол или перерыв закрывают окно преимущества.
@@ -579,6 +605,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.play
             .update_phase(&mut self.world, owner_team, rng, false);
         self.play.update_anchors(&mut self.world);
+        self.apply_restart_layout();
         let mut mods = MoveMods::default();
         match self.state {
             BallState::Carried { team, slot } => {
@@ -656,6 +683,11 @@ impl<S: FrameSink> LiveMatch<S> {
 
     pub fn team(&self, k: usize) -> &TeamSetup {
         &self.play.teams[k]
+    }
+
+    /// Неразрешённое ограничение первого решения после аута или удара от ворот.
+    pub fn restart_restriction(&self) -> Option<(u8, RestartKind)> {
+        self.restart_restrict
     }
 
     /// Текущее командное намерение (`REQ-M5-004`).
@@ -868,6 +900,69 @@ impl<S: FrameSink> LiveMatch<S> {
         };
         self.last_touch_team = team;
         self.last_completed = None;
+        self.restart_restrict = matches!(kind, RestartKind::ThrowIn | RestartKind::GoalKick)
+            .then_some((team as u8, kind));
+        self.restart_pass_live = None;
+        if !matches!(kind, RestartKind::ThrowIn | RestartKind::GoalKick) {
+            self.stats.restarts[setpieces::restart_index(kind)][team] += 1;
+        }
+    }
+
+    /// Перекрывает обычные якоря при ауте и ударе от ворот расстановкой стандарта.
+    fn apply_restart_layout(&mut self) {
+        let BallState::Dead { team, taker, .. } = self.state else {
+            return;
+        };
+        let kind = self.restart_kind;
+        if !matches!(kind, RestartKind::ThrowIn | RestartKind::GoalKick) {
+            return;
+        }
+        let (team, half) = (team as usize, self.phys.pitch.length_m * 0.5);
+        let a = &self.world.players;
+        let mut own = [Vec2::ZERO; SLOTS];
+        let mut opp = [Vec2::ZERO; SLOTS];
+        for i in 0..SLOTS {
+            own[i] = world_to_team(
+                team,
+                Vec2::new(a.anchor_x[team * SLOTS + i], a.anchor_y[team * SLOTS + i]),
+                half,
+            );
+            opp[i] = world_to_team(
+                team,
+                Vec2::new(
+                    a.anchor_x[(1 - team) * SLOTS + i],
+                    a.anchor_y[(1 - team) * SLOTS + i],
+                ),
+                half,
+            );
+        }
+        let point = world_to_team(team, self.dead_point, half);
+        let pitch = PitchDims {
+            length_m: self.phys.pitch.length_m,
+            width_m: self.phys.pitch.width_m,
+        };
+        let l = setpieces::layout(
+            kind,
+            &setpieces::LayoutInput {
+                taker: taker as usize % SLOTS,
+                point,
+                own: &own,
+                opp: &opp,
+                own_team: &self.play.teams[team],
+                opp_team: &self.play.teams[1 - team],
+                pitch,
+                cfg: &self.setpieces_cfg,
+            },
+        );
+        let a = &mut self.world.players;
+        for i in 0..SLOTS {
+            let w = team_to_world(team, l.own[i], half);
+            a.anchor_x[team * SLOTS + i] = w.x;
+            a.anchor_y[team * SLOTS + i] = w.y;
+            let w = team_to_world(team, l.opp[i], half);
+            a.anchor_x[(1 - team) * SLOTS + i] = w.x;
+            a.anchor_y[(1 - team) * SLOTS + i] = w.y;
+        }
     }
 
     /// Исполнитель подбегает к мячу; по истечении паузы он берёт мяч.
@@ -966,6 +1061,7 @@ impl<S: FrameSink> LiveMatch<S> {
             }
         }
         let Some((_, n)) = best else { return };
+        let first_restart = self.restart_pass_live.take();
         let team = n / SLOTS;
         let slot = n % SLOTS;
         // Первое касание помеченного партнёра — нарушение; любое другое касание снимает маску.
@@ -986,6 +1082,11 @@ impl<S: FrameSink> LiveMatch<S> {
             _ => (None, None),
         };
         let interceptor = kicker_team.is_some_and(|k| k != team);
+        if let Some((rt, ri)) = first_restart {
+            if !interceptor && rt as usize == team && self.shot.is_none() {
+                self.stats.restart_first_pass_ok[ri][team] += 1;
+            }
+        }
         let mut rel =
             (Vec2::new(self.world.ball_vel.x, self.world.ball_vel.y) - self.vel(n)).length();
         // Мяч в воздухе гасят грудью или головой: относительная скорость приёма меньше.
@@ -1652,7 +1753,14 @@ impl<S: FrameSink> LiveMatch<S> {
         let rng = self.rng.get(Stream::Decision);
         let morale = self.dynamics.morale[k];
         let fatigue = self.dynamics.fatigue[k * SLOTS + slot];
-        let intent = IntentBonus::new(
+        let restart = match self.restart_restrict.take() {
+            Some((team, kind)) if team as usize == k => Some(kind),
+            other => {
+                self.restart_restrict = other;
+                None
+            }
+        };
+        let mut intent = IntentBonus::new(
             &self.dec.intent,
             &self.intents[k],
             self.phys.pitch.width_m,
@@ -1660,6 +1768,24 @@ impl<S: FrameSink> LiveMatch<S> {
             morale,
             fatigue,
         );
+        if let Some(kind) = restart {
+            match kind {
+                RestartKind::ThrowIn => {
+                    let t = &self.setpieces_cfg.throw_in;
+                    let skill = self.play.teams[k].skills[slot].long_pass;
+                    intent = intent
+                        .restrict(THROW_IN_MASK, t.base_m + t.long_throw_gain_m * skill)
+                        .offside_exempt()
+                        .min_pass_p(t.min_pass_p);
+                }
+                RestartKind::GoalKick => {
+                    intent = intent
+                        .restrict(GOAL_KICK_MASK, f32::INFINITY)
+                        .offside_exempt();
+                }
+                _ => {}
+            }
+        }
         let d = decision::decide_with_intent(
             &ctx,
             &intent,
@@ -1688,6 +1814,7 @@ impl<S: FrameSink> LiveMatch<S> {
                 slot,
                 &chosen,
                 pressure,
+                restart,
                 &ctx_snapshot(&mates_pos, &mates_vel, &opp_pos, &opp_vel),
             ),
         }
@@ -1893,6 +2020,7 @@ impl<S: FrameSink> LiveMatch<S> {
         slot: usize,
         c: &Candidate,
         pressure: f32,
+        restart: Option<RestartKind>,
         snap: &CtxSnapshot,
     ) {
         let half = self.phys.pitch.length_m * 0.5;
@@ -1921,7 +2049,13 @@ impl<S: FrameSink> LiveMatch<S> {
             }
             _ => self.play.teams[k].skills[slot].long_pass,
         };
-        let sig_a = decision_angle_sigma(&ctx, skill, pressure);
+        let mut sig_a = decision_angle_sigma(&ctx, skill, pressure);
+        let mut speed_cap = f32::INFINITY;
+        if restart == Some(RestartKind::ThrowIn) {
+            let t = &self.setpieces_cfg.throw_in;
+            sig_a += t.angle_sigma_extra_deg.to_radians();
+            speed_cap = t.speed_max_ms;
+        }
         let sig_v = decision_speed_sigma(&ctx, skill, pressure);
         let (ea, ev) = {
             let r = self.rng.get(Stream::Execution);
@@ -1930,7 +2064,7 @@ impl<S: FrameSink> LiveMatch<S> {
         let dir = (to - from).normalize_or_zero();
         let (ca, sa) = (libm::cosf(ea), libm::sinf(ea));
         let dir = Vec2::new(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
-        let speed = launch.speed_h * (1.0 + ev).max(0.3);
+        let speed = (launch.speed_h * (1.0 + ev).max(0.3)).min(speed_cap);
         self.world.ball_vel = Vec3::new(dir.x * speed, dir.y * speed, launch.vz);
         self.world.ball_pos.z = self.phys.ball.radius_m;
         let receiver = (c.slot != NO_SLOT).then_some((k * SLOTS + c.slot as usize) as u8);
@@ -1952,6 +2086,18 @@ impl<S: FrameSink> LiveMatch<S> {
         });
         self.stats.pass_attempts[c.kind as usize] += 1;
         self.stats.pass_expected[c.kind as usize] += c.p;
+        if let Some(kind) = restart {
+            let ri = setpieces::restart_index(kind);
+            self.stats.restarts[ri][k] += 1;
+            self.restart_pass_live = Some((k as u8, ri));
+            if kind == RestartKind::GoalKick {
+                match c.kind {
+                    Kind::PassFeet | Kind::PassSpace => self.stats.goal_kicks_short[k] += 1,
+                    Kind::Long | Kind::Clearance => self.stats.goal_kicks_long[k] += 1,
+                    _ => {}
+                }
+            }
+        }
         self.pass_kind = c.kind as u8;
         self.pass_target = c.point;
         self.pass_bucket = ((c.p * 10.0) as usize).min(9) as u8;

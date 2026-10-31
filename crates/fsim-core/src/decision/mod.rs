@@ -177,7 +177,8 @@ pub fn decide_with_intent(
 
     // Этап 0 и 1: кандидаты с быстрой оценкой.
     let mut all = [Candidate::EMPTY; MAX_CANDIDATES];
-    let n = candidates::generate(ctx, pressure, &mut all);
+    let n_generated = candidates::generate(ctx, pressure, &mut all);
+    let n = restrict_candidates(ctx, intent, &mut all, n_generated);
     let keep1 = (cfg.candidates.stage1_keep as usize).min(n);
     all[..n].sort_unstable_by(|a, b| b.h.partial_cmp(&a.h).unwrap());
     // Резерв: лучшие безопасные кандидаты (пас в ноги, ведение, укрывание) вместо хвоста
@@ -199,12 +200,15 @@ pub fn decide_with_intent(
     let mut top = [Candidate::EMPTY; 8];
     let mut m = 0;
     for c in all[..keep1].iter_mut() {
-        eval::evaluate(ctx, pressure, c);
+        eval::evaluate(ctx, pressure, c, intent.offside_exempt);
         // Один ход вперёд: продолжение возможно только при успешном приёме паса.
         if gamma > 0.0 {
             c.u += gamma * c.p * lookahead::second_move(ctx, c);
         }
         c.u += intent.bonus(c.kind, me_pos, c.point);
+        if c.kind.is_pass() && c.p < intent.min_pass_p {
+            c.u = f32::MIN;
+        }
         // Прежнее направление ведения получает бонус гистерезиса.
         if c.kind == Kind::Dribble
             && commit.active
@@ -267,8 +271,36 @@ pub fn decide_with_intent(
         n_top: m,
         temperature: t,
         pressure,
-        n_generated: n,
+        n_generated,
     }
+}
+
+/// Оставляет разрешённые стандартом кандидаты на месте, без аллокаций. Если не осталось
+/// ничего, возвращает лучший пас, разрешённый по виду (дальность уже не важна).
+fn restrict_candidates(ctx: &Ctx, intent: &IntentBonus, all: &mut [Candidate], n: usize) -> usize {
+    let me = ctx.mates_pos[ctx.me];
+    let mut kept = 0usize;
+    let mut fallback: Option<Candidate> = None;
+    for i in 0..n {
+        let c = all[i];
+        if !intent.kind_allowed(c.kind) {
+            continue;
+        }
+        let within = !c.kind.is_pass() || me.distance(c.point) <= intent.max_pass_m;
+        if within {
+            all[kept] = c;
+            kept += 1;
+        } else if c.kind.is_pass() && fallback.is_none_or(|b| c.h > b.h) {
+            fallback = Some(c);
+        }
+    }
+    if kept == 0 {
+        if let Some(c) = fallback {
+            all[0] = c;
+            kept = 1;
+        }
+    }
+    kept
 }
 
 /// Кандидаты этапа 1 с точной оценкой и разбором вероятности пасов. Только для отладки.
@@ -283,7 +315,7 @@ pub fn explain(ctx: &Ctx) -> Vec<(Candidate, PassTerms)> {
     all[..keep]
         .iter_mut()
         .map(|c| {
-            eval::evaluate(ctx, pressure, c);
+            eval::evaluate(ctx, pressure, c, false);
             if gamma > 0.0 {
                 c.u += gamma * c.p * lookahead::second_move(ctx, c);
             }

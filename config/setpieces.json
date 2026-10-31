@@ -1,0 +1,32 @@
+{
+  "throw_in": {
+    "base_m": 12.0,
+    "long_throw_gain_m": 18.0,
+    "speed_max_ms": 10.0,
+    "angle_sigma_extra_deg": 0.5,
+    "short": {
+      "ahead_m": 7.0,
+      "inside_m": 5.5
+    },
+    "medium": {
+      "ahead_m": 13.0,
+      "inside_m": 7.0
+    },
+    "long": {
+      "ahead_m": 23.0,
+      "inside_m": 9.0
+    },
+    "markers": 3,
+    "marker_depth_m": 8.0,
+    "min_pass_p": 0.3
+  },
+  "goal_kick": {
+    "cb_spread_m": 12.0,
+    "cb_x_m": 12.0,
+    "fullback_x_m": 15.5,
+    "fullback_inset_m": 1.5,
+    "dm_x_m": 22.0,
+    "opp_edge_m": 1.5,
+    "opp_line_inset_m": 1.0
+  }
+}

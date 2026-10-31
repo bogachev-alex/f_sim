@@ -1,0 +1,53 @@
+{
+  "task": "m6-006a",
+  "status": "done",
+  "summary": "Implemented throw-in and goal-kick restarts: config-driven layouts, intent restrictions before stage-1, throw launch cap/angle, restart stats and CLI lines, plus five new tests. Seed-1 set pieces: A throw-ins 18/28, goal kicks 20 (20 short, 0 long); B throw-ins 11/23, goal kicks 16 (14 short, 2 long). Full match 0.36 s. Updated GOLDEN_MATCH once to 0x2080_7aa5_3223_8e23. verify fast fsim-core and verify full pass.",
+  "commit": "1f5efad",
+  "branch": "feat/m6-006a",
+  "files": [
+    "config/setpieces.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/setpieces.rs",
+    "crates/fsim-core/src/decision/eval.rs",
+    "crates/fsim-core/src/decision/intent.rs",
+    "crates/fsim-core/src/decision/mod.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/setpieces.rs",
+    "crates/fsim-core/src/setpieces/goal_kick.rs",
+    "crates/fsim-core/src/setpieces/throw_in.rs",
+    "crates/fsim-core/src/setpieces/util.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_setpieces.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-006",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -q -p fsim-core --test new_setpieces",
+      "ok": true
+    },
+    {
+      "cmd": "/usr/bin/time -p target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Golden match hash updated once for the intentional behavior change."
+  ]
+}

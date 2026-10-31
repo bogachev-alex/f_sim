@@ -25,6 +25,14 @@ pub struct IntentBonus {
     pub morale: Option<f32>,
     /// Усталость владельца мяча для softmax; `None` — взять из конфига решений.
     pub fatigue: Option<f32>,
+    /// Разрешённые виды действий: бит `Kind as u8`; `u16::MAX` — все.
+    pub allowed_kinds: u16,
+    /// Предел дистанции паса, м; `INFINITY` — без предела.
+    pub max_pass_m: f32,
+    /// Первый пас после остановки: офсайд не оценивается.
+    pub offside_exempt: bool,
+    /// Минимальная оценённая вероятность паса; ниже — действие не рассматривается.
+    pub min_pass_p: f32,
 }
 
 impl IntentBonus {
@@ -41,6 +49,10 @@ impl IntentBonus {
         overload_channel: CENTRE,
         morale: None,
         fatigue: None,
+        allowed_kinds: u16::MAX,
+        max_pass_m: f32::INFINITY,
+        offside_exempt: false,
+        min_pass_p: 0.0,
     };
 
     pub fn new(
@@ -69,7 +81,35 @@ impl IntentBonus {
             overload_channel,
             morale: Some(morale),
             fatigue: Some(fatigue),
+            allowed_kinds: u16::MAX,
+            max_pass_m: f32::INFINITY,
+            offside_exempt: false,
+            min_pass_p: 0.0,
         }
+    }
+
+    /// Ограничить виды действий и дальность паса (стандарты).
+    pub fn restrict(mut self, allowed_kinds: u16, max_pass_m: f32) -> Self {
+        self.allowed_kinds = allowed_kinds;
+        self.max_pass_m = max_pass_m;
+        self
+    }
+
+    /// Первый пас после остановки не проверяется на офсайд.
+    pub fn offside_exempt(mut self) -> Self {
+        self.offside_exempt = true;
+        self
+    }
+
+    /// Не рассматривать пасы с оценённой вероятностью ниже порога.
+    pub fn min_pass_p(mut self, p: f32) -> Self {
+        self.min_pass_p = p;
+        self
+    }
+
+    /// Вид действия разрешён.
+    pub fn kind_allowed(&self, kind: Kind) -> bool {
+        self.allowed_kinds & (1u16 << kind as u8) != 0
     }
 
     /// Добавка к полезности кандидата `kind` из `from` в `to` (координаты команды).

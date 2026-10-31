@@ -24,6 +24,7 @@ pub mod rng;
 pub mod rules;
 pub mod runs;
 pub mod scenario_sim;
+pub mod setpieces;
 pub mod sink;
 pub mod skills;
 pub mod team_play;

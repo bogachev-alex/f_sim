@@ -20,6 +20,7 @@ pub mod physics;
 pub mod pitch_control;
 pub mod positioning;
 pub mod rng;
+pub mod rules;
 pub mod runs;
 pub mod scenario_sim;
 pub mod sink;

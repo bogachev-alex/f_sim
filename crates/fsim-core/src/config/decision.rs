@@ -1,3 +1,4 @@
+use super::rules::OffsideConfig;
 use super::{check_order, check_range, parse, ConfigError};
 use serde::Deserialize;
 
@@ -340,6 +341,9 @@ pub struct DecisionConfig {
     pub duel: Duel,
     pub restart: Restart,
     pub shot: Shot,
+    /// Геометрия офсайда из `rules.json`: оценка риска паса, не поле `decision.json`.
+    #[serde(skip, default)]
+    pub offside: OffsideConfig,
 }
 
 impl DecisionConfig {

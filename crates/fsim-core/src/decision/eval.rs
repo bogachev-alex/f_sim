@@ -436,6 +436,14 @@ fn evaluate_pass(ctx: &Ctx, pressure: f32, c: &mut Candidate) {
         1.0
     };
     c.p = (t.clear * t.timing * t.reception * t.accuracy * scale).clamp(0.0, 1.0);
+    // Владелец знает правило: получатель в офсайде сейчас — вероятная потеря при первом касании.
+    if ctx.cfg.offside.enabled && c.slot != NO_SLOT {
+        let o = &ctx.cfg.offside;
+        let half = ctx.length() * 0.5;
+        let line = crate::rules::offside_line(ctx.opp_pos, ctx.mates_pos[ctx.me].x, half);
+        let x = ctx.mates_pos[c.slot as usize].x;
+        c.p *= 1.0 - crate::rules::flag_probability(x, line, o.margin_m, o.flag_scale_m);
+    }
     let t_own = t.t_end.max(t.t_receiver);
     c.v = ctx.xt.at(c.point) * control_at(ctx, c.point, t_own);
     c.c = loss_cost(ctx, c.point);

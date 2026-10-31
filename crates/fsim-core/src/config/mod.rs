@@ -46,7 +46,7 @@ pub use roles::{PhaseOffset, Role, RunBias};
 pub use rules::{OffsideConfig, RulesConfig};
 pub use sandbox::SandboxConfig;
 pub use scenario::{BallPoint, PossessionChange, Scenario};
-pub use setpieces::{CornerConfig, FreeKickConfig, SetPiecesConfig};
+pub use setpieces::{CornerConfig, FreeKickConfig, PenaltyConfig, SetPiecesConfig};
 pub use styles::{FinalThird, FullbackRole, OverloadSide, PressTrigger, Style};
 pub use xt::XtGrid;
 

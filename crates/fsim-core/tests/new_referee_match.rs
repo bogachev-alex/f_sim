@@ -49,9 +49,16 @@ fn called_foul_is_direct_free_kick_at_spot_for_other_team() {
             panic!("после фола нет остановки: {:?}", m.state);
         };
         assert_ne!(team as usize, f.team as usize, "штрафной не той команде");
-        assert_eq!(m.restart_kind(), RestartKind::DirectFreeKick);
         let p = Vec2::new(m.world.ball_pos.x, m.world.ball_pos.y);
-        assert!(p.distance(f.spot) < 1.0, "мяч не на точке фола");
+        match m.restart_kind() {
+            RestartKind::DirectFreeKick => {
+                assert!(p.distance(f.spot) < 1.0, "мяч не на точке фола");
+            }
+            RestartKind::Penalty => {
+                assert!(p.y.abs() < 0.1, "мяч не на точке пенальти");
+            }
+            other => panic!("фол без штрафного: {other:?}"),
+        }
         seen += 1;
     }
     assert!(seen > 0, "за матч не зафиксировано ни одного фола");

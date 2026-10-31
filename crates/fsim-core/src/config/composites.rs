@@ -6,10 +6,12 @@ const FILE: &str = "composites.json";
 const WEIGHT_SUM_TOL: f64 = 1e-5;
 
 /// Навык → (атрибут → вес). `BTreeMap`: порядок обхода фиксирован.
-/// Поле `1` — композит штрафных (`REQ-M6-006`), вынесенный из базовой карты навыков.
+/// Поле `1` — композит штрафных (`REQ-M6-006`), поле `2` — композит пенальти,
+/// вынесенные из базовой карты навыков.
 #[derive(Debug, Clone)]
 pub struct Composites(
     pub BTreeMap<String, BTreeMap<String, f32>>,
+    pub BTreeMap<String, f32>,
     pub BTreeMap<String, f32>,
 );
 
@@ -36,6 +38,7 @@ impl Composites {
             }
         }
         let free_kick = map.remove("free_kick").unwrap_or_default();
-        Ok(Composites(map, free_kick))
+        let penalty = map.remove("penalty").unwrap_or_default();
+        Ok(Composites(map, free_kick, penalty))
     }
 }

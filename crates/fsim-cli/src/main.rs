@@ -346,6 +346,14 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.fk_goals[k],
                     s.free_kicks[1][k]
                 );
+                println!(
+                    "пенальти {}: назначено {} (голов {}, сейвов {}, мимо {})",
+                    ["A", "B"][k],
+                    s.penalties[k],
+                    s.penalty_goals[k],
+                    s.penalty_saved[1 - k],
+                    s.penalty_missed[k]
+                );
             }
             println!(
                 "выходов мяча за линии {}, голов {}:{}",

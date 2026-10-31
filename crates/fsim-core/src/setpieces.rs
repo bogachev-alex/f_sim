@@ -9,11 +9,13 @@ use glam::Vec2;
 mod corner;
 mod free_kick;
 mod goal_kick;
+mod penalty;
 mod throw_in;
 mod util;
 
 pub use corner::{choose_delivery, zone_point, Delivery, ZONE_COUNT};
 pub use free_kick::{choose_taker, shot_scale, wall_size, WALL_DISTANCE_M};
+pub use penalty::{choose_penalty_taker, in_penalty_area, keeper_correct_p, PENALTY_MARK_M};
 
 pub const SLOTS: usize = 11;
 /// Глубина штрафной площади от линии ворот, м.
@@ -66,6 +68,7 @@ pub fn restart_index(kind: RestartKind) -> usize {
         RestartKind::ThrowIn => 2,
         RestartKind::Corner => 3,
         RestartKind::IndirectFreeKick | RestartKind::DirectFreeKick => 4,
+        RestartKind::Penalty => 5,
     }
 }
 
@@ -116,6 +119,7 @@ pub fn layout(kind: RestartKind, input: &LayoutInput) -> Layout {
         RestartKind::DirectFreeKick | RestartKind::IndirectFreeKick => {
             free_kick::apply(kind, input, &mut l);
         }
+        RestartKind::Penalty => penalty::apply(input, &mut l),
         _ => {}
     }
     l

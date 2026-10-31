@@ -17,6 +17,8 @@ pub struct Skills {
     pub long_shot: f32,
     /// Стандартные положения: штрафные (`REQ-M6-006`).
     pub free_kick: f32,
+    /// Пенальти (`REQ-M6-006`).
+    pub penalty: f32,
     pub tackle: f32,
     pub aerial: f32,
     pub shield: f32,
@@ -66,6 +68,14 @@ impl Skills {
                     w * curves.eval(a, attrs[a as usize])
                 })
                 .sum(),
+            penalty: composites
+                .2
+                .iter()
+                .map(|(attr, w)| {
+                    let a = Attr::from_name(attr).expect("атрибуты проверены при загрузке");
+                    w * curves.eval(a, attrs[a as usize])
+                })
+                .sum(),
             tackle: comp("tackle"),
             aerial: comp("aerial"),
             shield: comp("shield"),
@@ -109,6 +119,7 @@ impl Skills {
             finish: clamp01(self.finish * m),
             long_shot: clamp01(self.long_shot * m),
             free_kick: clamp01(self.free_kick * m),
+            penalty: clamp01(self.penalty * m),
             tackle: clamp01(self.tackle * m),
             aerial: clamp01(self.aerial * m),
             shield: clamp01(self.shield * m),

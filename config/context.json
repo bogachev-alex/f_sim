@@ -1,0 +1,24 @@
+{
+  "default": {
+    "rain": 0.0,
+    "wind_x_ms": 0.0,
+    "wind_y_ms": 0.0,
+    "temperature_c": 15.0,
+    "pitch_quality": 0.5,
+    "home": null,
+    "crowd_fill": 0.0,
+    "stakes": 0.5,
+    "referee": {
+      "strictness": 0.5,
+      "advantage_tendency": 0.5,
+      "home_bias": 0.5
+    }
+  },
+  "rain_skill_gain": 0.2,
+  "pitch_noise_gain": 0.2,
+  "pitch_quality_ref": 0.5,
+  "home_morale_gain": 0.08,
+  "home_confidence_gain": 0.06,
+  "stakes_swing_gain": 0.3,
+  "stakes_ref": 0.5
+}

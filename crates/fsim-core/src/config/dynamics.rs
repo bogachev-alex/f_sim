@@ -79,13 +79,9 @@ pub struct Form {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicsConfig {
-    /// Температура воздуха по умолчанию, °C: до M6-003 контекст матча не задан.
-    pub default_temperature_c: f32,
     pub temperature_ref_c: f32,
     /// Рост скорости усталости на градус выше опорной температуры.
     pub temperature_gain: f32,
-    /// Ставки матча 0..1 по умолчанию: до M6-003 контекст матча не задан.
-    pub default_stakes: f32,
     pub fatigue: Fatigue,
     pub confidence: Confidence,
     pub morale: Morale,
@@ -103,16 +99,8 @@ impl DynamicsConfig {
         let f = |name: &str, v: f32, lo: f64, hi: f64| check_range(FILE, name, v as f64, lo, hi);
         let ord =
             |lo: &str, hi: &str, a: f32, b: f32| check_order(FILE, lo, hi, a as f64, b as f64);
-        f(
-            "default_temperature_c",
-            self.default_temperature_c,
-            -30.0,
-            50.0,
-        )?;
         f("temperature_ref_c", self.temperature_ref_c, -30.0, 50.0)?;
         f("temperature_gain", self.temperature_gain, 0.0, 0.2)?;
-        f("default_stakes", self.default_stakes, 0.0, 1.0)?;
-
         let t = &self.fatigue;
         f("fatigue.base_per_s", t.base_per_s, 0.0, 0.01)?;
         f("fatigue.k_speed", t.k_speed, 0.0, 0.01)?;

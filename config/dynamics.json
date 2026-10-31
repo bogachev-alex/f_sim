@@ -1,8 +1,6 @@
 {
-  "default_temperature_c": 15.0,
   "temperature_ref_c": 15.0,
   "temperature_gain": 0.02,
-  "default_stakes": 0.5,
   "fatigue": {
     "base_per_s": 0.0001,
     "k_speed": 0.0002,
@@ -37,7 +35,7 @@
     "goal_gain": 0.06,
     "conceded_loss": 0.06,
     "k_lead": 0.6,
-    "decay_per_s": 0.00005
+    "decay_per_s": 5e-05
   },
   "form": {
     "sd_base": 0.06,

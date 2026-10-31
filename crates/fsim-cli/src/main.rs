@@ -338,6 +338,14 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.header_shots[k],
                     s.goals_from_corners[k]
                 );
+                println!(
+                    "штрафные {}: прямых {} (ударов {}, голов {}), непрямых {}",
+                    ["A", "B"][k],
+                    s.free_kicks[0][k],
+                    s.fk_shots[k],
+                    s.fk_goals[k],
+                    s.free_kicks[1][k]
+                );
             }
             println!(
                 "выходов мяча за линии {}, голов {}:{}",

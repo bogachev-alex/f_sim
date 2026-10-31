@@ -33,6 +33,8 @@ pub struct IntentBonus {
     pub offside_exempt: bool,
     /// Минимальная оценённая вероятность паса; ниже — действие не рассматривается.
     pub min_pass_p: f32,
+    /// Множитель вероятности успеха удара (стенка при штрафном).
+    pub shot_scale: f32,
 }
 
 impl IntentBonus {
@@ -53,6 +55,7 @@ impl IntentBonus {
         max_pass_m: f32::INFINITY,
         offside_exempt: false,
         min_pass_p: 0.0,
+        shot_scale: 1.0,
     };
 
     pub fn new(
@@ -85,6 +88,7 @@ impl IntentBonus {
             max_pass_m: f32::INFINITY,
             offside_exempt: false,
             min_pass_p: 0.0,
+            shot_scale: 1.0,
         }
     }
 
@@ -104,6 +108,12 @@ impl IntentBonus {
     /// Не рассматривать пасы с оценённой вероятностью ниже порога.
     pub fn min_pass_p(mut self, p: f32) -> Self {
         self.min_pass_p = p;
+        self
+    }
+
+    /// Множитель вероятности успеха удара (перекрытие створа стенкой).
+    pub fn shot_scale(mut self, s: f32) -> Self {
+        self.shot_scale = s.clamp(0.0, 1.0);
         self
     }
 

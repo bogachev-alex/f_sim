@@ -45,6 +45,8 @@ const SAVE_LATERAL_MARGIN_M: f32 = 0.8;
 const SAVE_GOAL_LINE_OFFSET_M: f32 = 0.5;
 /// Мяч ближе этого расстояния к боковой линии или линии ворот считается у границы, м.
 const STUCK_EDGE_M: f32 = 3.0;
+/// Высота стенки, поверх которой идёт удар со штрафного, м (модельная константа).
+const FK_WALL_TOP_M: f32 = 2.0;
 /// Игрок может зайти за боковую линию или линию ворот не дальше этого запаса, м.
 const OUT_MARGIN_M: f32 = 0.5;
 /// Точек прогноза траектории мяча для перехвата и погони.
@@ -61,6 +63,11 @@ const GOAL_KICK_MASK: u16 = (1 << Kind::PassFeet as u8)
     | (1 << Kind::PassSpace as u8)
     | (1 << Kind::Long as u8)
     | (1 << Kind::Clearance as u8);
+/// Первый розыгрыш штрафного: пас в ноги, в пространство или верховая подача.
+const FREE_KICK_MASK: u16 =
+    (1 << Kind::PassFeet as u8) | (1 << Kind::PassSpace as u8) | (1 << Kind::Long as u8);
+/// Прямой штрафной в пределах дальности удара: добавляется удар.
+const FREE_KICK_SHOT_MASK: u16 = FREE_KICK_MASK | (1 << Kind::Shot as u8);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BallState {
@@ -167,6 +174,14 @@ pub struct MatchStats {
     pub aerial_duels: [u32; 2],
     pub header_shots: [u32; 2],
     pub goals_from_corners: [u32; 2],
+    /// Штрафные (`REQ-M6-006`): прямые и непрямые по командам.
+    pub free_kicks: [[u32; 2]; 2],
+    /// Удары с прямых штрафных по командам.
+    pub fk_shots: [u32; 2],
+    /// Голы после прямых штрафных.
+    pub fk_goals: [u32; 2],
+    /// Удары со штрафных, заблокированные игроком стенки (в пользу обороняющейся команды).
+    pub wall_blocks: [u32; 2],
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -176,6 +191,10 @@ pub struct ShotInfo {
     /// Слот бьющего в команде.
     pub slot: u8,
     pub xg: f32,
+    /// Удар со штрафного (`REQ-M6-006`).
+    pub free_kick: bool,
+    /// Маска слотов обороняющейся команды в стенке.
+    pub wall_mask: u16,
 }
 
 pub struct LiveMatch<S: FrameSink> {
@@ -279,6 +298,8 @@ pub struct LiveMatch<S: FrameSink> {
     corner_pending: bool,
     /// Тик и команда последнего углового: гол в окне считается с углового.
     last_corner: Option<(u32, usize)>,
+    /// Маска стенки текущего/последнего штрафного.
+    fk_wall_mask: u16,
     /// Удалённые игроки: не касаются мяча, стоят за полем и не получают обязанностей.
     sent_off: [bool; PLAYERS],
     /// Жёлтые карточки игрока в матче (вторая — красная).
@@ -403,6 +424,7 @@ impl<S: FrameSink> LiveMatch<S> {
             aerial_cfg: cfg.aerial.clone(),
             corner_pending: false,
             last_corner: None,
+            fk_wall_mask: 0,
             restart_restrict: None,
             restart_pass_live: None,
             sent_off: [false; PLAYERS],
@@ -430,6 +452,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.restart_kind = RestartKind::Kickoff;
         self.restart_restrict = None;
         self.restart_pass_live = None;
+        self.fk_wall_mask = 0;
         self.offside_mask = 0;
         self.offside_exempt = false;
         // Гол или перерыв закрывают окно преимущества.
@@ -858,6 +881,9 @@ impl<S: FrameSink> LiveMatch<S> {
                 if self.shot.is_some_and(|sh| sh.team as usize == scorer) {
                     self.stats.shots_on_target[scorer] += 1;
                 }
+                if self.shot.is_some_and(|sh| sh.free_kick) {
+                    self.stats.fk_goals[scorer] += 1;
+                }
                 let scorer_slot = self.shot.map(|sh| sh.slot as usize);
                 let window = self.setpieces_cfg.corner.goal_window_s;
                 if let Some((tick, team)) = self.last_corner {
@@ -915,6 +941,23 @@ impl<S: FrameSink> LiveMatch<S> {
         )
     }
 
+    /// Исполнитель штрафного: лучший `free_kick` в радиусе, иначе ближайший полевой.
+    fn free_kick_taker(&self, team: usize, point: Vec2) -> usize {
+        let mut pos = [Vec2::ZERO; SLOTS];
+        for (i, p) in pos.iter_mut().enumerate() {
+            *p = self.pos(team * SLOTS + i);
+        }
+        let slot = setpieces::choose_taker(
+            &self.play.teams[team],
+            &pos,
+            &self.sent_off,
+            team * SLOTS,
+            point,
+            self.setpieces_cfg.free_kick.taker_search_m,
+        );
+        team * SLOTS + slot
+    }
+
     /// Вид текущего розыгрыша с остановки.
     pub fn restart_kind(&self) -> RestartKind {
         self.restart_kind
@@ -923,6 +966,7 @@ impl<S: FrameSink> LiveMatch<S> {
     fn start_dead(&mut self, team: usize, point: Vec2, goalkeeper_takes: bool, kind: RestartKind) {
         self.stats.out_of_play += 1;
         self.restart_kind = kind;
+        self.fk_wall_mask = 0;
         self.offside_mask = 0;
         self.offside_exempt = false;
         if matches!(self.state, BallState::Flight { .. }) && self.shot.is_none() {
@@ -936,6 +980,11 @@ impl<S: FrameSink> LiveMatch<S> {
             team * SLOTS
         } else if kind == RestartKind::Corner {
             self.corner_taker(team, point)
+        } else if matches!(
+            kind,
+            RestartKind::DirectFreeKick | RestartKind::IndirectFreeKick
+        ) {
+            self.free_kick_taker(team, point)
         } else {
             self.nearest_outfield(team, point)
         };
@@ -948,11 +997,22 @@ impl<S: FrameSink> LiveMatch<S> {
         };
         self.last_touch_team = team;
         self.last_completed = None;
-        self.restart_restrict = matches!(kind, RestartKind::ThrowIn | RestartKind::GoalKick)
-            .then_some((team as u8, kind));
+        self.restart_restrict = matches!(
+            kind,
+            RestartKind::ThrowIn
+                | RestartKind::GoalKick
+                | RestartKind::DirectFreeKick
+                | RestartKind::IndirectFreeKick
+        )
+        .then_some((team as u8, kind));
         self.restart_pass_live = None;
         if !matches!(kind, RestartKind::ThrowIn | RestartKind::GoalKick) {
             self.stats.restarts[setpieces::restart_index(kind)][team] += 1;
+        }
+        match kind {
+            RestartKind::DirectFreeKick => self.stats.free_kicks[0][team] += 1,
+            RestartKind::IndirectFreeKick => self.stats.free_kicks[1][team] += 1,
+            _ => {}
         }
     }
 
@@ -964,7 +1024,11 @@ impl<S: FrameSink> LiveMatch<S> {
         let kind = self.restart_kind;
         if !matches!(
             kind,
-            RestartKind::ThrowIn | RestartKind::GoalKick | RestartKind::Corner
+            RestartKind::ThrowIn
+                | RestartKind::GoalKick
+                | RestartKind::Corner
+                | RestartKind::DirectFreeKick
+                | RestartKind::IndirectFreeKick
         ) {
             return;
         }
@@ -1005,6 +1069,7 @@ impl<S: FrameSink> LiveMatch<S> {
                 cfg: &self.setpieces_cfg,
             },
         );
+        self.fk_wall_mask = l.wall;
         let a = &mut self.world.players;
         for i in 0..SLOTS {
             let w = team_to_world(team, l.own[i], half);
@@ -1216,7 +1281,7 @@ impl<S: FrameSink> LiveMatch<S> {
                 c: 0.0,
                 u: 0.0,
             };
-            self.execute_shot_mode(team, slot, &cand, pressure, true);
+            self.execute_shot_mode(team, slot, &cand, pressure, true, false);
             return true;
         }
         self.header_pass(team, slot, p_team)
@@ -1442,6 +1507,12 @@ impl<S: FrameSink> LiveMatch<S> {
             }
             if self.shot.is_some_and(|sh| sh.team as usize != team) {
                 self.stats.blocks[team] += 1;
+                if self
+                    .shot
+                    .is_some_and(|sh| sh.wall_mask & (1u16 << slot) != 0)
+                {
+                    self.stats.wall_blocks[team] += 1;
+                }
                 let roll = self.rng.get(Stream::Duels).next_f32();
                 if roll < self.dec.shot.block_deflect_p {
                     self.block_shot(n);
@@ -1452,6 +1523,12 @@ impl<S: FrameSink> LiveMatch<S> {
         } else {
             if self.shot.is_some_and(|sh| sh.team as usize != team) {
                 self.stats.blocks[team] += 1;
+                if self
+                    .shot
+                    .is_some_and(|sh| sh.wall_mask & (1u16 << slot) != 0)
+                {
+                    self.stats.wall_blocks[team] += 1;
+                }
             }
             if let Some(k) = kicker_team.filter(|_| self.shot.is_none()) {
                 if Some(n) != kicker {
@@ -2095,6 +2172,33 @@ impl<S: FrameSink> LiveMatch<S> {
                         .restrict(GOAL_KICK_MASK, f32::INFINITY)
                         .offside_exempt();
                 }
+                RestartKind::DirectFreeKick | RestartKind::IndirectFreeKick => {
+                    let fk = &self.setpieces_cfg.free_kick;
+                    let me = mates_pos[slot];
+                    let skill = self.play.teams[k].skills[slot].free_kick;
+                    let pitch = PitchDims {
+                        length_m: self.phys.pitch.length_m,
+                        width_m: self.phys.pitch.width_m,
+                    };
+                    let goal = Vec2::new(pitch.length_m, 0.0);
+                    let shot =
+                        kind == RestartKind::DirectFreeKick && goal.distance(me) <= fk.shot_max_m;
+                    let mask = if shot {
+                        FREE_KICK_SHOT_MASK
+                    } else {
+                        FREE_KICK_MASK
+                    };
+                    let scale = setpieces::shot_scale(
+                        fk,
+                        skill,
+                        me,
+                        pitch,
+                        self.phys.goal.width_m,
+                        &opp_pos,
+                        self.fk_wall_mask,
+                    );
+                    intent = intent.restrict(mask, f32::INFINITY).shot_scale(scale);
+                }
                 _ => {}
             }
         }
@@ -2120,7 +2224,17 @@ impl<S: FrameSink> LiveMatch<S> {
             Kind::Shield => {
                 self.dribble_target = self.pos(k * SLOTS + slot);
             }
-            Kind::Shot => self.execute_shot(k, slot, &chosen, pressure),
+            Kind::Shot => {
+                let free_kick = matches!(
+                    restart,
+                    Some(RestartKind::DirectFreeKick | RestartKind::IndirectFreeKick)
+                );
+                if free_kick {
+                    self.execute_shot_mode(k, slot, &chosen, pressure, false, true);
+                } else {
+                    self.execute_shot(k, slot, &chosen, pressure);
+                }
+            }
             _ => self.execute_pass(
                 k,
                 slot,
@@ -2243,10 +2357,11 @@ impl<S: FrameSink> LiveMatch<S> {
     /// Удар: прицел в дальний от вратаря угол или центр, ошибка по навыку и давлению, дальше
     /// физика, блок и вратарь.
     fn execute_shot(&mut self, k: usize, slot: usize, c: &Candidate, pressure: f32) {
-        self.execute_shot_mode(k, slot, c, pressure, false);
+        self.execute_shot_mode(k, slot, c, pressure, false, false);
     }
 
-    /// Удар; `header` — головой: слабее, по `aerial`, с добавкой к сигме.
+    /// Удар; `header` — головой, `free_kick` — со штрафного поверх стенки.
+    #[allow(clippy::too_many_arguments)]
     fn execute_shot_mode(
         &mut self,
         k: usize,
@@ -2254,6 +2369,7 @@ impl<S: FrameSink> LiveMatch<S> {
         c: &Candidate,
         pressure: f32,
         header: bool,
+        free_kick: bool,
     ) {
         let sh = self.dec.shot.clone();
         let half = self.phys.pitch.length_m * 0.5;
@@ -2267,6 +2383,8 @@ impl<S: FrameSink> LiveMatch<S> {
         let far_shot = from.distance(Vec2::new(goal_x, 0.0)) >= decision::LONG_SHOT_FROM_M;
         let skill = if header {
             sk.aerial * self.aerial_cfg.header_finish_penalty
+        } else if free_kick {
+            sk.free_kick
         } else if far_shot {
             sk.long_shot
         } else {
@@ -2307,7 +2425,15 @@ impl<S: FrameSink> LiveMatch<S> {
             .clamp(sh.speed_min_ms * 0.7, self.phys.ball.shot_speed_max_ms);
         // Вертикальная составляющая: мяч приходит на высоту прицела с учётом падения и ошибки.
         let t = dist / speed;
-        let z_target = sh.aim_height_m + dist * libm::tanf(ev * sigma);
+        let z_target = if free_kick {
+            let fk = &self.setpieces_cfg.free_kick;
+            FK_WALL_TOP_M
+                + fk.loft_margin_m
+                + dist * libm::tanf(ev * sigma)
+                + es * fk.vertical_sigma_m * (1.0 - skill)
+        } else {
+            sh.aim_height_m + dist * libm::tanf(ev * sigma)
+        };
         let vz = (z_target - self.phys.ball.radius_m) / t + 0.5 * self.phys.ball.gravity_ms2 * t;
         self.world.ball_vel = Vec3::new(dir.x * speed, dir.y * speed, vz);
         self.world.ball_pos.z = self.phys.ball.radius_m;
@@ -2322,11 +2448,16 @@ impl<S: FrameSink> LiveMatch<S> {
             team: k as u8,
             slot: slot as u8,
             xg: c.p,
+            free_kick,
+            wall_mask: if free_kick { self.fk_wall_mask } else { 0 },
         });
         self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
         self.stats.shots[k] += 1;
         if header {
             self.stats.header_shots[k] += 1;
+        }
+        if free_kick {
+            self.stats.fk_shots[k] += 1;
         }
         self.stats.xg[k] += c.p;
         let dist_goal = from.distance(Vec2::new(goal_x, 0.0));

@@ -246,24 +246,30 @@ fn risk_weight(ctx: &Ctx) -> f32 {
 }
 
 /// Точная оценка: заполняет `p`, `v`, `c`, `u`.
-pub(super) fn evaluate(ctx: &Ctx, pressure: f32, c: &mut Candidate, offside_exempt: bool) {
+pub(super) fn evaluate(
+    ctx: &Ctx,
+    pressure: f32,
+    c: &mut Candidate,
+    offside_exempt: bool,
+    shot_scale: f32,
+) {
     match c.kind {
         Kind::Shield => evaluate_shield(ctx, pressure, c),
         Kind::Dribble => evaluate_dribble(ctx, c),
-        Kind::Shot => evaluate_shot(ctx, pressure, c),
+        Kind::Shot => evaluate_shot(ctx, pressure, c, shot_scale),
         _ => evaluate_pass(ctx, pressure, c, offside_exempt),
     }
 }
 
 /// Удар: полезность — вероятность гола с ценностью гола и небольшой ценой промаха.
-fn evaluate_shot(ctx: &Ctx, pressure: f32, c: &mut Candidate) {
+fn evaluate_shot(ctx: &Ctx, pressure: f32, c: &mut Candidate, scale: f32) {
     let me = ctx.mates_pos[ctx.me];
     let sk = &ctx.team.skills[ctx.me];
     let sh = &ctx.cfg.shot;
     // Дальние удары (с 20 м) могут поощряться стилем; навык дальнего удара подменяет `finish`.
     let far = me.distance(c.point) >= LONG_SHOT_FROM_M;
     let skill = if far { sk.long_shot } else { sk.finish };
-    c.p = super::shot::xg(ctx, me, pressure, skill);
+    c.p = super::shot::xg(ctx, me, pressure, skill) * scale.clamp(0.0, 1.0);
     c.v = sh.goal_value;
     c.c = sh.miss_cost;
     let weight = ctx.team.style.final_third.long_shots - LONG_SHOT_BASE_WEIGHT;

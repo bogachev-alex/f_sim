@@ -23,7 +23,7 @@ Order of work: dynamics -> match clock/halves -> context -> offside -> referee -
 - REQ-M6-003 Match context from config (weather, pitch, home/crowd, stakes, referee profile) wired into the models that the spec names.
 - REQ-M6-004 Offside at the moment of the pass with small error; restart is an indirect free kick.
 - REQ-M6-005 Referee: fouls from duel outcomes, cards (second yellow, rare direct red), advantage, added time.
-- REQ-M6-006 Set pieces: throw-ins, goal kicks, corners, direct/indirect free kicks with wall, penalties; schemes from team config; aerial duels in a crowd with blocks.
+- REQ-M6-006 Set pieces, built in three tasks (m6-006a throw-ins + goal kicks + restart layouts; m6-006b corners + aerial duels in a crowd; m6-006c direct/indirect free kicks with wall + penalties): throw-ins, goal kicks, corners, direct/indirect free kicks with wall, penalties; schemes from team config; aerial duels in a crowd with blocks.
 - REQ-M6-007 Goalkeeper: bisector positioning, rush-out and 1v1, crosses, distribution (short/long by style and pressure).
 - REQ-M6-008 Coach AI: substitutions (fatigue, yellow-carded defender, score after 60'), score-based style shifts after 70', half-time metric analysis, `no_coach` mode (default for matchup analysis).
 - REQ-M6-009 Unit scenarios for every rule above pass in `cargo test` (one test file per rule), full match runs deterministic (native == WASM) within the time budget.

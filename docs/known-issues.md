@@ -10,6 +10,7 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 - Morale and confidence saturate (0.03 / 0.99) in lopsided scores. From m6-001; recheck after goals are calibrated.
 
 ## Behavior to revisit
+- Set pieces (m6-006a): goal kicks are almost all short (seeds 1-3: 0-2 long of 5-24 per team) even for the default styles; throw-in success about 45-55%; 21-48 throw-ins per team per match (real about 20). Goal-kick style split is only tested between `positional` and `direct_long_ball`. Recheck after pass accuracy is calibrated.
 - Team intent changes on about 70% of re-evaluations (`intent.commit_margin = 0.0`, forced re-pick after `max_hold_s`). m5-003. Tune with the viewer layer open.
 - Off-ball runs: only about 3% end with the runner receiving the ball; behind-the-line runs dominate (about 220 vs 22 overlaps). Passes are not aimed at run destinations. m5-004.
 - Advantage is never played at the default referee profile: `advantage_allowed` needs `tendency > advantage.min_tendency` and both are 0.5. Lowering `min_tendency` to 0.3-0.4 changes the golden hashes. m6-005.

@@ -16,7 +16,7 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 - Team intent changes on about 70% of re-evaluations (`intent.commit_margin = 0.0`, forced re-pick after `max_hold_s`). m5-003. Tune with the viewer layer open.
 - Off-ball runs: only about 3% end with the runner receiving the ball; behind-the-line runs dominate (about 220 vs 22 overlaps). Passes are not aimed at run destinations. m5-004.
 - Advantage is never played at the default referee profile: `advantage_allowed` needs `tendency > advantage.min_tendency` and both are 0.5. Lowering `min_tendency` to 0.3-0.4 changes the golden hashes. m6-005.
-- Fouls in the penalty area are plain direct free kicks until m6-006b adds penalties (`// m6-006:` marker).
+- Penalties (m6-006d): 1-3 per team per match in seeds 1-3 (real about 0.3 per match total), conversion 7 of 9 there; no shoot-outs, encroachment, handball or goal-denial reds.
 - No side swap in the second half (teams keep their attack direction). m6-002, deliberate.
 - Pitch size is not varied by the match context. m6-003, deliberate.
 - Goalkeepers cannot be sent off; no outfield player takes the gloves. m6-005, deliberate.

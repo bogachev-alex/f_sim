@@ -49,6 +49,8 @@ pub struct TeamSetup {
     /// Веса рывков роли по слотам: [за спину, наложение, открывание].
     pub run_bias: [[f32; 3]; STARTERS],
     pub skills: [Skills; STARTERS],
+    /// Рост игрока, м: для верховой борьбы и стандартов.
+    pub height_m: [f32; STARTERS],
     pub mental: [Mental; STARTERS],
     /// Дополнительные атрибуты динамики после кривых: усталость, форма, лидерство.
     pub dyn_attrs: [DynAttrs; STARTERS],
@@ -183,6 +185,7 @@ impl TeamSetup {
         let mut off_the_ball = [0.0; STARTERS];
         let mut teamwork = [0.0; STARTERS];
         let mut skills = [Skills::default(); STARTERS];
+        let mut height_m = [cfg.aerial.default_height_m; STARTERS];
         let mut mental = [Mental::default(); STARTERS];
         let mut dyn_attrs = [DynAttrs::default(); STARTERS];
         let mut temperament = [0.0; STARTERS];
@@ -195,6 +198,9 @@ impl TeamSetup {
                 curves.eval(Attr::off_the_ball, attrs[i][Attr::off_the_ball as usize]);
             teamwork[i] = curves.eval(Attr::teamwork, attrs[i][Attr::teamwork as usize]);
             skills[i] = Skills::from_attrs(&attrs[i], &curves, &cfg.composites);
+            if let Some(sq) = squad {
+                height_m[i] = sq.players[i].height_cm / 100.0;
+            }
             mental[i] = Mental::from_attrs(&attrs[i], &curves);
             temperament[i] = curves.eval(Attr::temperament, attrs[i][Attr::temperament as usize]);
             let e = |a: Attr| curves.eval(a, attrs[i][a as usize]);
@@ -219,6 +225,7 @@ impl TeamSetup {
             teamwork,
             run_bias,
             skills,
+            height_m,
             mental,
             dyn_attrs,
             temperament,

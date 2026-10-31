@@ -295,6 +295,8 @@ pub struct Save {
     pub speed_cost: f32,
     /// Доля сейвов, закончившихся ловлей; остальные отбиты.
     pub catch_share: f32,
+    /// Доля отбивов, ушедших за линию ворот на угловой; остальные — в поле.
+    pub parry_behind_share: f32,
     pub parry_speed_ms: f32,
     pub lockout_s: f32,
 }
@@ -316,6 +318,10 @@ pub struct Shot {
     pub angle_sigma_best_deg: f32,
     pub angle_sigma_worst_deg: f32,
     pub pressure_gain: f32,
+    /// Доля заблокированных ударов, отскочивших в случайную сторону (иначе блок накрывает мяч).
+    pub block_deflect_p: f32,
+    /// Скорость отскока от блока, м/с.
+    pub block_deflect_speed_ms: f32,
     /// Бонус стиля за дальние удары: `long_shot_gain × (вес long_shots − 0,15)` при дистанции от 20 м.
     pub long_shot_gain: f32,
     pub save: Save,
@@ -662,6 +668,12 @@ impl DecisionConfig {
         f("shot.long_shot_gain", sh.long_shot_gain, -0.1, 0.1)?;
         let sv = &sh.save;
         f("shot.save.reach_m", sv.reach_m, 0.5, 4.0)?;
+        f(
+            "shot.save.parry_behind_share",
+            sv.parry_behind_share,
+            0.0,
+            1.0,
+        )?;
         f("shot.save.reach_height_m", sv.reach_height_m, 0.5, 4.0)?;
         f("shot.save.base", sv.base, -10.0, 10.0)?;
         f("shot.save.gain", sv.gain, 0.0, 20.0)?;

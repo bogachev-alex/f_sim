@@ -1,0 +1,52 @@
+{
+  "task": "m6-006b",
+  "status": "done",
+  "summary": "Corner layout picks attackers by height+aerial, rest behind halfway, posts/zones/marking and a short option; five zones via softmax. Lofted balls now use weighted aerial duels (height/jump/arrival, blockers, keeper) with header shots/passes. Keeper parries and blocked shots go behind for corners; jumping costs fatigue. 7 tests; GOLDEN_MATCH updated to 0x3296_ecaa_8f40_5094. verify fast fsim-core and full pass. Seed-1: угловые A 9 (2,1,4,0,2), верховые 45, головой 3, с углового 4; B 5 (3,0,0,0,2), 49, 2, 1; 0.35 s. Push foul skipped.",
+  "commit": "d0749f6",
+  "branch": "feat/m6-006b",
+  "files": [
+    "config/aerial.json",
+    "config/decision.json",
+    "config/setpieces.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/aerial.rs",
+    "crates/fsim-core/src/config/aerial.rs",
+    "crates/fsim-core/src/config/decision.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/setpieces.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/positioning/team.rs",
+    "crates/fsim-core/src/setpieces.rs",
+    "crates/fsim-core/src/setpieces/corner.rs",
+    "crates/fsim-core/src/setpieces/corner/delivery.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_corners.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-006",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Push foul in the crowded box intentionally not implemented; brief permits skipping it.",
+    "Golden match hash updated once after the behavior change."
+  ]
+}

@@ -1,6 +1,7 @@
 //! Конфиги: serde с `deny_unknown_fields`, проверка диапазонов, при ошибке падение.
 //! Магических чисел в коде нет: все коэффициенты читаются из `config/`.
 
+mod aerial;
 mod attributes;
 mod composites;
 mod context;
@@ -22,6 +23,7 @@ mod setpieces;
 mod styles;
 mod xt;
 
+pub use aerial::{AerialConfig, ContestConfig};
 pub use attributes::Attributes;
 pub use composites::Composites;
 pub use context::ContextConfig;
@@ -44,7 +46,7 @@ pub use roles::{PhaseOffset, Role, RunBias};
 pub use rules::{OffsideConfig, RulesConfig};
 pub use sandbox::SandboxConfig;
 pub use scenario::{BallPoint, PossessionChange, Scenario};
-pub use setpieces::SetPiecesConfig;
+pub use setpieces::{CornerConfig, SetPiecesConfig};
 pub use styles::{FinalThird, FullbackRole, OverloadSide, PressTrigger, Style};
 pub use xt::XtGrid;
 
@@ -166,6 +168,7 @@ impl ConfigSource for FsSource<'_> {
 #[derive(Debug, Clone)]
 pub struct Config {
     pub attributes: Attributes,
+    pub aerial: AerialConfig,
     pub composites: Composites,
     pub physics: PhysicsConfig,
     pub curves: CurvesConfig,
@@ -203,6 +206,7 @@ impl Config {
 
     pub fn load_from(src: &dyn ConfigSource) -> Result<Config, ConfigError> {
         let attributes = Attributes::from_json(&src.read("attributes.json")?)?;
+        let aerial = AerialConfig::from_json(&src.read("aerial.json")?)?;
         let composites = Composites::from_json(&src.read("composites.json")?, &attributes)?;
         let physics = PhysicsConfig::from_json(&src.read("physics.json")?)?;
         let curves = CurvesConfig::from_json(&src.read("response_curves.json")?)?;
@@ -239,6 +243,7 @@ impl Config {
         }
         let cfg = Config {
             attributes,
+            aerial,
             composites,
             physics,
             curves,

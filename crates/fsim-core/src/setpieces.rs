@@ -6,9 +6,12 @@ use crate::positioning::team::TeamSetup;
 use crate::rules::RestartKind;
 use glam::Vec2;
 
+mod corner;
 mod goal_kick;
 mod throw_in;
 mod util;
+
+pub use corner::{choose_delivery, zone_point, Delivery, ZONE_COUNT};
 
 pub const SLOTS: usize = 11;
 /// Глубина штрафной площади от линии ворот, м.
@@ -101,6 +104,7 @@ pub fn layout(kind: RestartKind, input: &LayoutInput) -> Layout {
                 &mut l,
             );
         }
+        RestartKind::Corner => corner::apply(input, &mut l),
         _ => {}
     }
     l

@@ -2,11 +2,12 @@
 //! отбор, потеря мяча и выход за линии (`docs/09-milestones.md`, M4). Без ударов и вратарских
 //! сейвов (M4b), стандартов, судьи и усталости (M6).
 
+use crate::aerial::{self, Contender, MAX_CONTENDERS};
 use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
 use crate::config::{
-    Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig, OffsideConfig,
-    PhysicsConfig, RefereeConfig, SetPiecesConfig,
+    AerialConfig, Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig,
+    OffsideConfig, PhysicsConfig, RefereeConfig, SetPiecesConfig,
 };
 use crate::context::MatchContext;
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
@@ -22,7 +23,9 @@ use crate::referee::{self, CardEvent, CardKind, FoulEvent, FoulTerms};
 use crate::rng::{MatchRng, Stream};
 use crate::rules::{self, OffsideEvent, RestartKind};
 use crate::runs::{self, RunsInput, TeamRuns};
-use crate::setpieces::{self, PitchDims};
+use crate::setpieces::{
+    self, Delivery, PitchDims, PENALTY_AREA_DEPTH_M, PENALTY_AREA_WIDTH_M, ZONE_COUNT,
+};
 use crate::sink::FrameSink;
 use crate::team_play::{MoveMods, TeamPlay, SLOTS};
 use crate::value::Xt;
@@ -157,6 +160,13 @@ pub struct MatchStats {
     /// Удары от ворот: короткие (в ноги/в пространство) и длинные (верх/вынос).
     pub goal_kicks_short: [u32; 2],
     pub goal_kicks_long: [u32; 2],
+    /// Угловые (`REQ-M6-006`): поданные командой и по зонам.
+    pub corners: [u32; 2],
+    pub corner_deliveries: [[u32; 5]; 2],
+    /// Верховая борьба: единоборства, выигранные командой; удары головой; голы с угловых.
+    pub aerial_duels: [u32; 2],
+    pub header_shots: [u32; 2],
+    pub goals_from_corners: [u32; 2],
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -264,6 +274,11 @@ pub struct LiveMatch<S: FrameSink> {
     pub last_card: Option<CardEvent>,
     referee_cfg: RefereeConfig,
     setpieces_cfg: SetPiecesConfig,
+    aerial_cfg: AerialConfig,
+    /// Угловой подан не был: исполнитель вот-вот сделает подачу.
+    corner_pending: bool,
+    /// Тик и команда последнего углового: гол в окне считается с углового.
+    last_corner: Option<(u32, usize)>,
     /// Удалённые игроки: не касаются мяча, стоят за полем и не получают обязанностей.
     sent_off: [bool; PLAYERS],
     /// Жёлтые карточки игрока в матче (вторая — красная).
@@ -385,6 +400,9 @@ impl<S: FrameSink> LiveMatch<S> {
             last_card: None,
             referee_cfg: cfg.referee.clone(),
             setpieces_cfg: cfg.setpieces.clone(),
+            aerial_cfg: cfg.aerial.clone(),
+            corner_pending: false,
+            last_corner: None,
             restart_restrict: None,
             restart_pass_live: None,
             sent_off: [false; PLAYERS],
@@ -841,6 +859,13 @@ impl<S: FrameSink> LiveMatch<S> {
                     self.stats.shots_on_target[scorer] += 1;
                 }
                 let scorer_slot = self.shot.map(|sh| sh.slot as usize);
+                let window = self.setpieces_cfg.corner.goal_window_s;
+                if let Some((tick, team)) = self.last_corner {
+                    if team == scorer && (self.world.tick - tick) as f32 / self.hz as f32 <= window
+                    {
+                        self.stats.goals_from_corners[scorer] += 1;
+                    }
+                }
                 self.dynamics.on_goal(scorer, scorer_slot, &self.dyn_cfg);
                 self.dynamics.on_conceded(1 - scorer, &self.dyn_cfg);
                 self.refresh_team(0);
@@ -870,6 +895,26 @@ impl<S: FrameSink> LiveMatch<S> {
         }
     }
 
+    /// Исполнитель углового: лучший `cross` среди партнёров не дальше `taker_search_m`.
+    fn corner_taker(&self, team: usize, point: Vec2) -> usize {
+        let cfg = &self.setpieces_cfg.corner;
+        let mut best: Option<(f32, usize)> = None;
+        for i in 1..SLOTS {
+            let n = team * SLOTS + i;
+            if self.sent_off[n] || self.pos(n).distance(point) > cfg.taker_search_m {
+                continue;
+            }
+            let cross = self.play.teams[team].skills[i].cross;
+            if best.is_none_or(|(b, _)| cross > b) {
+                best = Some((cross, i));
+            }
+        }
+        best.map_or_else(
+            || self.nearest_outfield(team, point),
+            |(_, i)| team * SLOTS + i,
+        )
+    }
+
     /// Вид текущего розыгрыша с остановки.
     pub fn restart_kind(&self) -> RestartKind {
         self.restart_kind
@@ -889,9 +934,12 @@ impl<S: FrameSink> LiveMatch<S> {
         self.dead_point = point;
         let taker = if goalkeeper_takes {
             team * SLOTS
+        } else if kind == RestartKind::Corner {
+            self.corner_taker(team, point)
         } else {
             self.nearest_outfield(team, point)
         };
+        self.corner_pending = kind == RestartKind::Corner;
         let ticks = self.secs_to_ticks(self.dec.restart.dead_s);
         self.state = BallState::Dead {
             team: team as u8,
@@ -914,7 +962,10 @@ impl<S: FrameSink> LiveMatch<S> {
             return;
         };
         let kind = self.restart_kind;
-        if !matches!(kind, RestartKind::ThrowIn | RestartKind::GoalKick) {
+        if !matches!(
+            kind,
+            RestartKind::ThrowIn | RestartKind::GoalKick | RestartKind::Corner
+        ) {
             return;
         }
         let (team, half) = (team as usize, self.phys.pitch.length_m * 0.5);
@@ -1037,9 +1088,260 @@ impl<S: FrameSink> LiveMatch<S> {
         self.start_dead(1 - team, pos, false, RestartKind::IndirectFreeKick);
     }
 
+    /// Верховой мяч: претенденты по досягаемости, вес борьбы и исход (удар головой, скидка,
+    /// вынос или игра вратаря). `false` — борьбы не было, обычный путь приёма.
+    #[inline(never)]
+    fn resolve_aerial_contact(&mut self) -> bool {
+        let control = self.dec.control.clone();
+        let save = self.dec.shot.save.clone();
+        let b = self.world.ball_pos;
+        if b.z <= control.reach_height_m {
+            return false;
+        }
+        let (a2, b2) = (
+            Vec2::new(self.prev_ball.x, self.prev_ball.y),
+            Vec2::new(b.x, b.y),
+        );
+        let half = self.phys.pitch.length_m * 0.5;
+        let mut contenders = [Contender::default(); MAX_CONTENDERS];
+        let mut nodes = [0usize; MAX_CONTENDERS];
+        let mut count = 0usize;
+        for n in 0..PLAYERS {
+            if self.lockout[n] > 0 || self.sent_off[n] {
+                continue;
+            }
+            let team = n / SLOTS;
+            let slot = n % SLOTS;
+            let skill = self.play.teams[team].skills[slot].aerial;
+            let p = self.pos(n);
+            let reach = if slot == 0 {
+                let t = world_to_team(team, b2, half);
+                if t.x > PENALTY_AREA_DEPTH_M || t.y.abs() > PENALTY_AREA_WIDTH_M * 0.5 {
+                    continue;
+                }
+                aerial::keeper_reach_m(save.reach_height_m, skill, &self.aerial_cfg)
+            } else {
+                aerial::header_reach_m(
+                    self.play.teams[team].height_m[slot],
+                    skill,
+                    &self.aerial_cfg,
+                )
+            };
+            if b.z > reach || decision_dist_segment(p, a2, b2) > self.aerial_cfg.header_radius_m {
+                continue;
+            }
+            let arrival = time_to_reach(p, self.vel(n), &self.world.body[n], 0.0, b2);
+            contenders[count] = Contender {
+                reach_m: reach,
+                aerial: skill,
+                arrival_s: arrival,
+                blockers: self.blockers_around(team, p),
+                is_keeper: slot == 0,
+            };
+            nodes[count] = n;
+            count += 1;
+        }
+        if count == 0 {
+            return false;
+        }
+        let winner = {
+            let rng = self.rng.get(Stream::Duels);
+            aerial::contest_winner(&contenders[..count], &self.aerial_cfg.contest, rng).unwrap_or(0)
+        };
+        for &node in &nodes[..count] {
+            let f = (self.dynamics.fatigue[node] + self.aerial_cfg.jump_fatigue).clamp(0.0, 1.0);
+            self.dynamics.fatigue[node] = f;
+        }
+        let n = nodes[winner];
+        self.aerial_outcome(n)
+    }
+
+    /// Соперники в радиусе блока вокруг точки (щиты при опеке).
+    fn blockers_around(&self, team: usize, p: Vec2) -> u32 {
+        let r = self.aerial_cfg.contest.block_radius_m;
+        (0..SLOTS)
+            .filter(|&i| !self.sent_off[(1 - team) * SLOTS + i])
+            .filter(|&i| self.pos((1 - team) * SLOTS + i).distance(p) <= r)
+            .count() as u32
+    }
+
+    /// Исход верховой борьбы для победителя: вратарь ловит/отбивает, полевой бьёт головой из
+    /// зоны удара, иначе скидывает партнёру или выносит к бровке.
+    fn aerial_outcome(&mut self, n: usize) -> bool {
+        let (team, slot) = (n / SLOTS, n % SLOTS);
+        self.stats.aerial_duels[team] += 1;
+        self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
+        self.offside_mask = 0;
+        if let Some((rt, ri)) = self.restart_pass_live.take() {
+            if rt as usize == team {
+                self.stats.restart_first_pass_ok[ri][team] += 1;
+            }
+        }
+        if slot == 0 {
+            return self.keeper_claim(team, n);
+        }
+        let half = self.phys.pitch.length_m * 0.5;
+        let length = self.phys.pitch.length_m;
+        let p_team = world_to_team(team, self.pos(n), half);
+        let dist = length - p_team.x;
+        let angle = decision::goal_angle(p_team, length, self.phys.goal.width_m);
+        if dist <= self.aerial_cfg.header_shot_max_m
+            && angle >= self.aerial_cfg.header_shot_min_angle_rad
+        {
+            let pressure = self.pressure_around(team, self.pos(n));
+            let finish =
+                self.play.teams[team].skills[slot].aerial * self.aerial_cfg.header_finish_penalty;
+            let snap = self.snapshot_for(team);
+            let ctx = Ctx {
+                cfg: &self.dec,
+                phys: &self.phys,
+                xt: &self.xt,
+                me: slot,
+                mates_pos: &snap.mates_pos,
+                mates_vel: &snap.mates_vel,
+                opp_pos: &snap.opp_pos,
+                opp_vel: &snap.opp_vel,
+                team: &self.play.teams[team],
+                opp: &self.play.teams[1 - team],
+                held_s: self.held_seconds(),
+            };
+            let cand = Candidate {
+                kind: Kind::Shot,
+                slot: slot as u8,
+                dir: 0,
+                point: p_team,
+                h: 0.0,
+                p: decision::xg(&ctx, p_team, pressure, finish),
+                v: 0.0,
+                c: 0.0,
+                u: 0.0,
+            };
+            self.execute_shot_mode(team, slot, &cand, pressure, true);
+            return true;
+        }
+        self.header_pass(team, slot, p_team)
+    }
+
+    /// Вратарь в своей штрафной: ловля по навыку или отбив кулаком в поле.
+    fn keeper_claim(&mut self, team: usize, gk: usize) -> bool {
+        let skill = self.play.teams[team].skills[0].gk_shot_stop;
+        let p = aerial::claim_probability(skill, &self.aerial_cfg);
+        let (roll, spread) = {
+            let r = self.rng.get(Stream::Duels);
+            (r.next_f32(), r.range_f32(-1.0, 1.0))
+        };
+        self.lockout[gk] = self.secs_to_ticks(self.dec.control.lockout_s);
+        if roll < p {
+            self.acquire(gk);
+        } else {
+            let out = if team == 0 { 1.0 } else { -1.0 };
+            let ang = spread * core::f32::consts::FRAC_PI_3;
+            let v = Vec2::new(out * libm::cosf(ang), libm::sinf(ang))
+                * self.aerial_cfg.keeper_punch_speed_ms;
+            self.world.ball_vel = Vec3::new(v.x, v.y, 0.0);
+            self.world.ball_pos.z = self.phys.ball.radius_m;
+            self.last_touch_team = team;
+            self.shot = None;
+            self.state = BallState::Loose {
+                last_team: team as u8,
+            };
+        }
+        true
+    }
+
+    /// Скидка ближайшему партнёру (своя команда) или вынос к ближайшей бровке (соперник).
+    fn header_pass(&mut self, team: usize, slot: usize, p_team: Vec2) -> bool {
+        let hw = self.phys.pitch.width_m * 0.5;
+        let defending = team != self.last_touch_team;
+        let snap = self.snapshot_for(team);
+        let mut best = (f32::MAX, usize::MAX);
+        // Не возвращаем мяч автору предыдущей передачи: иначе пара зацикливается.
+        let prev = self
+            .last_completed
+            .filter(|c| c.team as usize == team && self.world.tick - c.tick < self.hz)
+            .map(|c| c.from as usize);
+        let launcher = match self.state {
+            BallState::Flight { kicker, .. }
+                if kicker as usize / SLOTS == team
+                    && kicker as usize / SLOTS == self.last_touch_team =>
+            {
+                Some(kicker as usize % SLOTS)
+            }
+            _ => None,
+        };
+        if !defending {
+            for i in 0..SLOTS {
+                if i == slot
+                    || Some(i) == prev
+                    || Some(i) == launcher
+                    || self.sent_off[team * SLOTS + i]
+                {
+                    continue;
+                }
+                let d = snap.mates_pos[i].distance(p_team);
+                if d < best.0 {
+                    best = (d, i);
+                }
+            }
+        }
+        let (kind, target, mate) = if best.1 != usize::MAX {
+            (Kind::PassFeet, snap.mates_pos[best.1], best.1 as u8)
+        } else {
+            let y = if p_team.y >= 0.0 { hw - 1.0 } else { -hw + 1.0 };
+            (Kind::Clearance, Vec2::new(p_team.x, y), NO_SLOT)
+        };
+        let cand = Candidate {
+            kind,
+            slot: mate,
+            dir: 0,
+            point: target,
+            h: 0.0,
+            p: 0.5,
+            v: 0.0,
+            c: 0.0,
+            u: 0.0,
+        };
+        let pressure = 0.0;
+        let skill = self.play.teams[team].skills[slot].aerial;
+        self.execute_pass(
+            team,
+            slot,
+            &cand,
+            pressure,
+            &snap,
+            PassMode {
+                restart: None,
+                skill: Some(skill),
+            },
+        );
+        true
+    }
+
+    /// Положения и скорости обеих команд в системе `k` для исполнения действия.
+    fn snapshot_for(&self, k: usize) -> CtxSnapshot {
+        let half = self.phys.pitch.length_m * 0.5;
+        let mut mates_pos = [Vec2::ZERO; SLOTS];
+        let mut mates_vel = [Vec2::ZERO; SLOTS];
+        let mut opp_pos = [Vec2::ZERO; SLOTS];
+        let mut opp_vel = [Vec2::ZERO; SLOTS];
+        for i in 0..SLOTS {
+            mates_pos[i] = world_to_team(k, self.pos(k * SLOTS + i), half);
+            mates_vel[i] = vec_to_team(k, self.vel(k * SLOTS + i));
+            opp_pos[i] = world_to_team(k, self.pos((1 - k) * SLOTS + i), half);
+            opp_vel[i] = vec_to_team(k, self.vel((1 - k) * SLOTS + i));
+        }
+        ctx_snapshot(&mates_pos, &mates_vel, &opp_pos, &opp_vel)
+    }
+
     #[inline(never)]
     fn resolve_contact(&mut self) {
         let c = self.dec.control.clone();
+        if self.shot.is_none()
+            && self.world.ball_pos.z > c.reach_height_m
+            && self.resolve_aerial_contact()
+        {
+            return;
+        }
         let (a, b) = (self.prev_ball, self.world.ball_pos);
         let (a2, b2) = (Vec2::new(a.x, a.y), Vec2::new(b.x, b.y));
         let mut best: Option<(f32, usize)> = None;
@@ -1140,6 +1442,11 @@ impl<S: FrameSink> LiveMatch<S> {
             }
             if self.shot.is_some_and(|sh| sh.team as usize != team) {
                 self.stats.blocks[team] += 1;
+                let roll = self.rng.get(Stream::Duels).next_f32();
+                if roll < self.dec.shot.block_deflect_p {
+                    self.block_shot(n);
+                    return;
+                }
             }
             self.acquire(n);
         } else {
@@ -1726,6 +2033,11 @@ impl<S: FrameSink> LiveMatch<S> {
             return;
         }
         let (k, slot) = (team as usize, slot as usize);
+        if self.corner_pending && self.restart_kind == RestartKind::Corner {
+            self.corner_pending = false;
+            self.execute_corner(k, slot);
+            return;
+        }
         let half = self.phys.pitch.length_m * 0.5;
         let mut mates_pos = [Vec2::ZERO; SLOTS];
         let mut mates_vel = [Vec2::ZERO; SLOTS];
@@ -1814,8 +2126,11 @@ impl<S: FrameSink> LiveMatch<S> {
                 slot,
                 &chosen,
                 pressure,
-                restart,
                 &ctx_snapshot(&mates_pos, &mates_vel, &opp_pos, &opp_vel),
+                PassMode {
+                    restart,
+                    skill: None,
+                },
             ),
         }
         if !matches!(chosen.kind, Kind::Shot | Kind::Clearance)
@@ -1844,15 +2159,45 @@ impl<S: FrameSink> LiveMatch<S> {
     }
 
     /// Сейв: вратарь успевает к мячу удара; ловит или отбивает, иначе мяч летит дальше.
+    /// Заблокированный удар отскакивает за свою линию ворот на угловой.
+    fn block_shot(&mut self, n: usize) {
+        let team = n / SLOTS;
+        let half = self.phys.pitch.length_m * 0.5;
+        let (side, mag) = {
+            let r = self.rng.get(Stream::Duels);
+            (r.range_f32(-1.0, 1.0), r.range_f32(0.6, 1.0))
+        };
+        let own = if team == 0 { -1.0 } else { 1.0 };
+        let target = Vec2::new(
+            own * (half + 2.0),
+            if side >= 0.0 { 1.0 } else { -1.0 } * (self.phys.goal.width_m * 0.5 + 1.0),
+        );
+        let dir = (target - self.ball2()).normalize_or_zero();
+        let v = dir * self.dec.shot.block_deflect_speed_ms * mag;
+        self.world.ball_vel = Vec3::new(v.x, v.y, 0.0);
+        self.world.ball_pos.z = self.phys.ball.radius_m;
+        self.last_touch_team = n / SLOTS;
+        self.shot = None;
+        self.state = BallState::Loose {
+            last_team: (n / SLOTS) as u8,
+        };
+        self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
+    }
+
     fn resolve_save(&mut self, gk: usize) {
         let sv = self.dec.shot.save.clone();
         let team = gk / SLOTS;
         let skill = self.play.teams[team].skills[0].gk_shot_stop;
         let speed = self.world.ball_vel.length();
         let p = sigmoid(sv.base + sv.gain * skill - sv.speed_cost * speed);
-        let (roll, catch_roll, spread) = {
+        let (roll, catch_roll, spread, behind_roll) = {
             let r = self.rng.get(Stream::Duels);
-            (r.next_f32(), r.next_f32(), r.range_f32(-1.0, 1.0))
+            (
+                r.next_f32(),
+                r.next_f32(),
+                r.range_f32(-1.0, 1.0),
+                r.next_f32(),
+            )
         };
         self.lockout[gk] = self.secs_to_ticks(sv.lockout_s);
         if roll >= p {
@@ -1870,10 +2215,21 @@ impl<S: FrameSink> LiveMatch<S> {
         if catch_roll < sv.catch_share {
             self.acquire(gk);
         } else {
-            // Отбив в поле от ворот под случайным углом.
+            // Отбив: доля уходит за линию ворот на угловой, остальные — в поле под углом.
             let out = if team == 0 { 1.0 } else { -1.0 };
-            let ang = spread * core::f32::consts::FRAC_PI_3;
-            let v = Vec2::new(out * libm::cosf(ang), libm::sinf(ang)) * sv.parry_speed_ms;
+            let v = if behind_roll < sv.parry_behind_share {
+                let half = self.phys.pitch.length_m * 0.5;
+                let side = if spread >= 0.0 { 1.0 } else { -1.0 };
+                let target = Vec2::new(
+                    -out * (half + 2.0),
+                    side * (self.phys.goal.width_m * 0.5 + 1.0),
+                );
+                let dir = (target - self.pos(gk)).normalize_or_zero();
+                dir * sv.parry_speed_ms
+            } else {
+                let ang = spread * core::f32::consts::FRAC_PI_3;
+                Vec2::new(out * libm::cosf(ang), libm::sinf(ang)) * sv.parry_speed_ms
+            };
             self.world.ball_vel = Vec3::new(v.x, v.y, 0.0);
             self.world.ball_pos.z = self.phys.ball.radius_m;
             self.last_touch_team = team;
@@ -1887,6 +2243,18 @@ impl<S: FrameSink> LiveMatch<S> {
     /// Удар: прицел в дальний от вратаря угол или центр, ошибка по навыку и давлению, дальше
     /// физика, блок и вратарь.
     fn execute_shot(&mut self, k: usize, slot: usize, c: &Candidate, pressure: f32) {
+        self.execute_shot_mode(k, slot, c, pressure, false);
+    }
+
+    /// Удар; `header` — головой: слабее, по `aerial`, с добавкой к сигме.
+    fn execute_shot_mode(
+        &mut self,
+        k: usize,
+        slot: usize,
+        c: &Candidate,
+        pressure: f32,
+        header: bool,
+    ) {
         let sh = self.dec.shot.clone();
         let half = self.phys.pitch.length_m * 0.5;
         let n = k * SLOTS + slot;
@@ -1897,7 +2265,13 @@ impl<S: FrameSink> LiveMatch<S> {
         let far_side = if gk.y >= 0.0 { -1.0 } else { 1.0 };
         let sk = self.play.teams[k].skills[slot];
         let far_shot = from.distance(Vec2::new(goal_x, 0.0)) >= decision::LONG_SHOT_FROM_M;
-        let skill = if far_shot { sk.long_shot } else { sk.finish };
+        let skill = if header {
+            sk.aerial * self.aerial_cfg.header_finish_penalty
+        } else if far_shot {
+            sk.long_shot
+        } else {
+            sk.finish
+        };
         let composure = self.play.teams[k].mental[slot].composure;
         let (pick, ea, ev, es) = {
             let r = self.rng.get(Stream::Execution);
@@ -1913,15 +2287,23 @@ impl<S: FrameSink> LiveMatch<S> {
         } else {
             0.0
         };
-        let sigma = lerp(sh.angle_sigma_worst_deg, sh.angle_sigma_best_deg, skill)
+        let mut sigma = lerp(sh.angle_sigma_worst_deg, sh.angle_sigma_best_deg, skill)
             * (1.0 + sh.pressure_gain * pressure * (1.0 - composure));
+        if header {
+            sigma += self.aerial_cfg.header_sigma_extra_deg;
+        }
         let sigma = sigma.to_radians();
         let to = Vec2::new(goal_x, y_aim);
         let dist = from.distance(to).max(1.0);
         let dir = (to - from) / dist;
         let (ca, sa) = (libm::cosf(ea * sigma), libm::sinf(ea * sigma));
         let dir = Vec2::new(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
-        let speed = (lerp(sh.speed_min_ms, sh.speed_max_ms, skill) * (1.0 + 0.03 * es))
+        let power = if header {
+            self.aerial_cfg.header_power_scale
+        } else {
+            1.0
+        };
+        let speed = (lerp(sh.speed_min_ms, sh.speed_max_ms, skill) * power * (1.0 + 0.03 * es))
             .clamp(sh.speed_min_ms * 0.7, self.phys.ball.shot_speed_max_ms);
         // Вертикальная составляющая: мяч приходит на высоту прицела с учётом падения и ошибки.
         let t = dist / speed;
@@ -1943,6 +2325,9 @@ impl<S: FrameSink> LiveMatch<S> {
         });
         self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
         self.stats.shots[k] += 1;
+        if header {
+            self.stats.header_shots[k] += 1;
+        }
         self.stats.xg[k] += c.p;
         let dist_goal = from.distance(Vec2::new(goal_x, 0.0));
         self.log(|| {
@@ -2013,6 +2398,124 @@ impl<S: FrameSink> LiveMatch<S> {
         }
     }
 
+    /// Подача с углового: выбор зоны по преимуществу в воздухе и точности, затем верховая
+    /// передача (или короткий пас в ноги). Исполнитель выбран по `cross` заранее.
+    #[inline(never)]
+    fn execute_corner(&mut self, k: usize, slot: usize) {
+        let half = self.phys.pitch.length_m * 0.5;
+        let corner = self.setpieces_cfg.corner.clone();
+        let point = world_to_team(k, self.dead_point, half);
+        let side = if point.y >= 0.0 { 1.0 } else { -1.0 };
+        let pitch = PitchDims {
+            length_m: self.phys.pitch.length_m,
+            width_m: self.phys.pitch.width_m,
+        };
+        let snap = self.snapshot_for(k);
+        let cross = self.play.teams[k].skills[slot].cross;
+        let opp = &self.play.teams[1 - k];
+        let keeper_reach = aerial::keeper_reach_m(
+            self.dec.shot.save.reach_height_m,
+            opp.skills[0].aerial,
+            &self.aerial_cfg,
+        );
+        let mut scores = [0.0f32; ZONE_COUNT];
+        let short_zp = setpieces::zone_point(Delivery::Short, side, point, pitch, &corner);
+        for zone in Delivery::ALL {
+            let zp = setpieces::zone_point(zone, side, point, pitch, &corner);
+            let att = self.best_aerial_reach(k, zp, &snap.mates_pos);
+            let def = self.best_aerial_reach(1 - k, zp, &snap.opp_pos);
+            let sc = if zone == Delivery::Short {
+                let opt = self.nearest_mate(k, slot, short_zp, &snap.mates_pos);
+                let control = opt.map_or(0.5, |i| self.play.teams[k].skills[i].control);
+                0.4 * (0.5 + cross + control)
+                    + corner.delivery_short_bonus * self.play.teams[k].style.buildup_short
+            } else {
+                aerial::delivery_score(att, def, keeper_reach, cross, &corner)
+            };
+            scores[zone.index()] = sc;
+        }
+        let temperature = self.corner_temperature(k, slot);
+        let delivery = {
+            let rng = self.rng.get(Stream::SetPieces);
+            setpieces::choose_delivery(&scores, temperature, rng)
+        };
+        self.stats.corners[k] += 1;
+        self.stats.corner_deliveries[k][delivery.index()] += 1;
+        self.last_corner = Some((self.world.tick, k));
+        let mut cand = Candidate {
+            kind: Kind::Long,
+            slot: NO_SLOT,
+            dir: 0,
+            point: setpieces::zone_point(delivery, side, point, pitch, &corner),
+            h: 0.0,
+            p: 0.5,
+            v: 0.0,
+            c: 0.0,
+            u: 0.0,
+        };
+        if delivery == Delivery::Short {
+            let zp = setpieces::zone_point(Delivery::Short, side, point, pitch, &corner);
+            if let Some(i) = self.nearest_mate(k, slot, zp, &snap.mates_pos) {
+                cand.kind = Kind::PassFeet;
+                cand.slot = i as u8;
+                cand.point = snap.mates_pos[i];
+            }
+        }
+        self.execute_pass(
+            k,
+            slot,
+            &cand,
+            0.0,
+            &snap,
+            PassMode {
+                restart: Some(RestartKind::Corner),
+                skill: Some(cross),
+            },
+        );
+    }
+
+    /// Ближайший партнёр, кроме исполнителя и вратаря.
+    fn nearest_mate(&self, k: usize, taker: usize, p: Vec2, pos: &[Vec2; SLOTS]) -> Option<usize> {
+        let mut best = (f32::MAX, usize::MAX);
+        for (i, ppos) in pos.iter().enumerate() {
+            if i == taker || i == 0 || self.sent_off[k * SLOTS + i] {
+                continue;
+            }
+            let d = ppos.distance(p);
+            if d < best.0 {
+                best = (d, i);
+            }
+        }
+        (best.1 != usize::MAX).then_some(best.1)
+    }
+
+    /// Лучшая досягаемость команды в точке зоны с поправкой на расстояние.
+    fn best_aerial_reach(&self, team: usize, p: Vec2, pos: &[Vec2; SLOTS]) -> f32 {
+        let mut best = f32::MIN;
+        let t = &self.play.teams[team];
+        for (i, ppos) in pos.iter().enumerate().skip(1) {
+            if self.sent_off[team * SLOTS + i] {
+                continue;
+            }
+            let reach = aerial::header_reach_m(t.height_m[i], t.skills[i].aerial, &self.aerial_cfg);
+            best = best.max(reach - 0.05 * ppos.distance(p));
+        }
+        best
+    }
+
+    /// Температура softmax подачи: та же формула, что у решения владельца.
+    fn corner_temperature(&self, k: usize, slot: usize) -> f32 {
+        let s = &self.dec.softmax;
+        let mental = self.play.teams[k].mental[slot];
+        let morale = self.dynamics.morale[k];
+        let fatigue = self.dynamics.fatigue[k * SLOTS + slot];
+        (s.base
+            + s.k_decisions * (1.0 - mental.decisions)
+            + s.k_morale * (0.5 - morale)
+            + s.k_fatigue * fatigue)
+            .max(s.base * 0.25)
+    }
+
     /// Выполнение паса: идеальный запуск плюс ошибка по навыку и давлению, дальше физика.
     fn execute_pass(
         &mut self,
@@ -2020,8 +2523,8 @@ impl<S: FrameSink> LiveMatch<S> {
         slot: usize,
         c: &Candidate,
         pressure: f32,
-        restart: Option<RestartKind>,
         snap: &CtxSnapshot,
+        mode: PassMode,
     ) {
         let half = self.phys.pitch.length_m * 0.5;
         let n = k * SLOTS + slot;
@@ -2041,17 +2544,17 @@ impl<S: FrameSink> LiveMatch<S> {
             held_s: self.held_seconds(),
         };
         let launch = decision::pass_launch(&ctx, c.kind, snap.mates_pos[slot], c.point);
-        let skill = match c.kind {
+        let skill = mode.skill.unwrap_or_else(|| match c.kind {
             Kind::PassFeet | Kind::PassSpace => self.play.teams[k].skills[slot].short_pass,
             Kind::Through => {
                 0.5 * (self.play.teams[k].skills[slot].short_pass
                     + self.play.teams[k].skills[slot].long_pass)
             }
             _ => self.play.teams[k].skills[slot].long_pass,
-        };
+        });
         let mut sig_a = decision_angle_sigma(&ctx, skill, pressure);
         let mut speed_cap = f32::INFINITY;
-        if restart == Some(RestartKind::ThrowIn) {
+        if mode.restart == Some(RestartKind::ThrowIn) {
             let t = &self.setpieces_cfg.throw_in;
             sig_a += t.angle_sigma_extra_deg.to_radians();
             speed_cap = t.speed_max_ms;
@@ -2086,7 +2589,7 @@ impl<S: FrameSink> LiveMatch<S> {
         });
         self.stats.pass_attempts[c.kind as usize] += 1;
         self.stats.pass_expected[c.kind as usize] += c.p;
-        if let Some(kind) = restart {
+        if let Some(kind) = mode.restart {
             let ri = setpieces::restart_index(kind);
             self.stats.restarts[ri][k] += 1;
             self.restart_pass_live = Some((k as u8, ri));
@@ -2321,6 +2824,13 @@ impl<S: FrameSink> LiveMatch<S> {
         }
         h
     }
+}
+
+/// Режим исполнения паса: вид розыгрыша с остановки и подмена навыка (подача по `cross`).
+#[derive(Clone, Copy, Default)]
+struct PassMode {
+    restart: Option<RestartKind>,
+    skill: Option<f32>,
 }
 
 /// Снимок положений в системе команды для исполнения паса после решения.

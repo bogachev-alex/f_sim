@@ -1,6 +1,7 @@
 //! Ядро движка: мир, физика, восприятие, позиционирование, решения, правила.
 //! На M0 здесь каркас: конфиги, потоки PRNG, SoA-мир, `FrameSink`, заглушка матча.
 
+pub mod aerial;
 pub mod arrival;
 pub mod attrs;
 pub mod clock;

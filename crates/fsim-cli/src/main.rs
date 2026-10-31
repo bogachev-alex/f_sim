@@ -324,6 +324,20 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.goal_kicks_short[k],
                     s.goal_kicks_long[k]
                 );
+                let cd = s.corner_deliveries[k];
+                println!(
+                    "угловые {}: {} (ближняя {}, дальняя {}, пенальти-спот {}, короткие {}, откат {}), верховые выиграно {}, удары головой {}, голов с углового {}",
+                    ["A", "B"][k],
+                    s.corners[k],
+                    cd[0],
+                    cd[1],
+                    cd[2],
+                    cd[3],
+                    cd[4],
+                    s.aerial_duels[k],
+                    s.header_shots[k],
+                    s.goals_from_corners[k]
+                );
             }
             println!(
                 "выходов мяча за линии {}, голов {}:{}",

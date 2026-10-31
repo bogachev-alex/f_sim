@@ -1,0 +1,49 @@
+{
+  "task": "m6-006d",
+  "status": "done",
+  "summary": "Implemented penalties: in-box foul detection, best-taker layout, penalty shot mode, keeper side guess/dive with reaction delay, stats and CLI. Seed 1: A назначено 1 (голов 1, сейвов 0, мимо 0); B назначено 1 (голов 1, сейвов 0, мимо 0). Full match 0.35 s. verify fast fsim-core and verify full pass; GOLDEN_MATCH updated once for the intended behavior change.",
+  "commit": "0ecc393",
+  "branch": "feat/m6-006d",
+  "files": [
+    "config/composites.json",
+    "config/setpieces.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/composites.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/config/setpieces.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/rules.rs",
+    "crates/fsim-core/src/setpieces.rs",
+    "crates/fsim-core/src/setpieces/penalty.rs",
+    "crates/fsim-core/src/skills.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_penalties.rs",
+    "crates/fsim-core/tests/new_referee_match.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-006",
+      "status": "ok",
+      "note": "Penalty awarded for called foul in defending team's box; taker/keeper duel, stats, CLI."
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Updated the existing tests/new_referee_match.rs assertion: a called foul inside the box now expects Penalty instead of DirectFreeKick.",
+    "Updated GOLDEN_MATCH once after the intended behavior change."
+  ]
+}

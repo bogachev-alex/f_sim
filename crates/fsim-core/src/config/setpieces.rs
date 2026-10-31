@@ -94,6 +94,36 @@ pub struct FreeKickConfig {
     pub dummy_offset_m: f32,
 }
 
+/// Пенальти (`REQ-M6-006`): прицел, сила удара, ошибка и выбор стороны вратарём.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PenaltyConfig {
+    /// Отступ точки прицела от штанги, м.
+    pub aim_inset_m: f32,
+    /// Высота прицела низом и верхом, м.
+    pub aim_height_low_m: f32,
+    pub aim_height_high_m: f32,
+    /// Доля ударов в левую от бьющего сторону и верхом.
+    pub left_share: f32,
+    pub high_share: f32,
+    /// Горизонтальная скорость удара по навыку пенальти, м/с.
+    pub speed_min_ms: f32,
+    pub speed_max_ms: f32,
+    /// Угловая ошибка лучшего и худшего исполнителя, °.
+    pub angle_sigma_best_deg: f32,
+    pub angle_sigma_worst_deg: f32,
+    /// Вероятность угадать сторону: `clamp(0,5 + gain·(gk_shot_stop − penalty), p_min, p_max)`.
+    pub keeper_gain: f32,
+    pub keeper_p_min: f32,
+    pub keeper_p_max: f32,
+    /// Доля неверных решений вратаря, ушедших в противоположную сторону (иначе центр).
+    pub keeper_wrong_share: f32,
+    /// Смещение броска вратаря вдоль линии ворот, м.
+    pub dive_m: f32,
+    /// Задержка реакции вратаря на удар, с.
+    pub gk_reaction_s: f32,
+}
+
 /// Угловой (`REQ-M6-006`): число идущих в штрафную, остающиеся сзади, точки зон и подача.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -161,6 +191,7 @@ pub struct SetPiecesConfig {
     pub goal_kick: GoalKickConfig,
     pub corner: CornerConfig,
     pub free_kick: FreeKickConfig,
+    pub penalty: PenaltyConfig,
 }
 
 impl SetPiecesConfig {
@@ -329,6 +360,64 @@ impl SetPiecesConfig {
             }
             prev = row.max_m as f64;
         }
+        let n = &c.penalty;
+        for (name, v, lo, hi) in [
+            ("penalty.aim_inset_m", n.aim_inset_m, 0.0, 2.0),
+            ("penalty.aim_height_low_m", n.aim_height_low_m, 0.1, 2.0),
+            ("penalty.aim_height_high_m", n.aim_height_high_m, 0.1, 3.5),
+            ("penalty.left_share", n.left_share, 0.0, 1.0),
+            ("penalty.high_share", n.high_share, 0.0, 1.0),
+            ("penalty.speed_min_ms", n.speed_min_ms, 5.0, 40.0),
+            ("penalty.speed_max_ms", n.speed_max_ms, 5.0, 40.0),
+            (
+                "penalty.angle_sigma_best_deg",
+                n.angle_sigma_best_deg,
+                0.1,
+                20.0,
+            ),
+            (
+                "penalty.angle_sigma_worst_deg",
+                n.angle_sigma_worst_deg,
+                0.1,
+                30.0,
+            ),
+            ("penalty.keeper_gain", n.keeper_gain, 0.0, 5.0),
+            ("penalty.keeper_p_min", n.keeper_p_min, 0.0, 1.0),
+            ("penalty.keeper_p_max", n.keeper_p_max, 0.0, 1.0),
+            ("penalty.keeper_wrong_share", n.keeper_wrong_share, 0.0, 1.0),
+            ("penalty.dive_m", n.dive_m, 0.5, 5.0),
+            ("penalty.gk_reaction_s", n.gk_reaction_s, 0.0, 1.0),
+        ] {
+            f(name, v, lo, hi)?;
+        }
+        check_order(
+            FILE,
+            "penalty.aim_height_low_m",
+            "penalty.aim_height_high_m",
+            n.aim_height_low_m as f64,
+            n.aim_height_high_m as f64,
+        )?;
+        check_order(
+            FILE,
+            "penalty.speed_min_ms",
+            "penalty.speed_max_ms",
+            n.speed_min_ms as f64,
+            n.speed_max_ms as f64,
+        )?;
+        check_order(
+            FILE,
+            "penalty.angle_sigma_best_deg",
+            "penalty.angle_sigma_worst_deg",
+            n.angle_sigma_best_deg as f64,
+            n.angle_sigma_worst_deg as f64,
+        )?;
+        check_order(
+            FILE,
+            "penalty.keeper_p_min",
+            "penalty.keeper_p_max",
+            n.keeper_p_min as f64,
+            n.keeper_p_max as f64,
+        )?;
         Ok(c)
     }
 }

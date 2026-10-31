@@ -3,6 +3,7 @@
 
 mod attributes;
 mod composites;
+mod context;
 mod curves;
 mod decision;
 mod defense;
@@ -20,6 +21,7 @@ mod xt;
 
 pub use attributes::Attributes;
 pub use composites::Composites;
+pub use context::ContextConfig;
 pub use curves::{CurveSpec, CurvesConfig};
 pub use decision::{
     Candidates, Commit, Control, DecisionConfig, Duel, Intent as IntentConfig, PassModel, Pressure,
@@ -168,6 +170,7 @@ pub struct Config {
     pub defense: DefenseConfig,
     pub decision: DecisionConfig,
     pub dynamics: DynamicsConfig,
+    pub context: ContextConfig,
     pub match_rules: MatchConfig,
     pub xt: XtGrid,
     /// Стили по имени файла в `config/styles/`.
@@ -201,6 +204,7 @@ impl Config {
         let defense = DefenseConfig::from_json(&src.read("defense.json")?)?;
         let decision = DecisionConfig::from_json(&src.read("decision.json")?)?;
         let dynamics = DynamicsConfig::from_json(&src.read("dynamics.json")?)?;
+        let context = ContextConfig::from_json(&src.read("context.json")?)?;
         let match_rules = MatchConfig::from_json(&src.read("match.json")?)?;
         let xt = XtGrid::from_json(&src.read("xt_grid.json")?)?;
 
@@ -232,6 +236,7 @@ impl Config {
             defense,
             decision,
             dynamics,
+            context,
             match_rules,
             xt,
             styles,

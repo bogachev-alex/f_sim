@@ -5,6 +5,7 @@ pub mod arrival;
 pub mod attrs;
 pub mod clock;
 pub mod config;
+pub mod context;
 pub mod curves;
 pub mod data;
 pub mod decision;

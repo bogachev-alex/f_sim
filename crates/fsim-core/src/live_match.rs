@@ -4,7 +4,10 @@
 
 use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
-use crate::config::{Config, DecisionConfig, DynamicsConfig, MatchConfig, PhysicsConfig};
+use crate::config::{
+    Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig, PhysicsConfig,
+};
+use crate::context::MatchContext;
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
 use crate::defense::{DUTY_CHASE, DUTY_RECEIVE};
 use crate::dynamics::Dynamics;
@@ -154,6 +157,10 @@ pub struct LiveMatch<S: FrameSink> {
     ctrl: ControlGrid,
     ball_model: BallModel,
     env: BallEnv,
+    context: MatchContext,
+    ctx_cfg: ContextConfig,
+    /// Штраф вероятности приёма от качества поля.
+    pitch_noise: f32,
     phys: PhysicsConfig,
     dec: DecisionConfig,
     dyn_cfg: DynamicsConfig,
@@ -202,7 +209,19 @@ fn sigmoid(x: f32) -> f32 {
 }
 
 impl<S: FrameSink> LiveMatch<S> {
+    /// Матч с нейтральным контекстом из `config/context.json`.
     pub fn new(seed: u64, cfg: &Config, teams: [TeamSetup; 2], sink: S) -> Self {
+        Self::with_context(seed, cfg, teams, cfg.context.default, sink)
+    }
+
+    /// Матч с заданным контекстом: погода, поле, трибуны, ставки и судья.
+    pub fn with_context(
+        seed: u64,
+        cfg: &Config,
+        teams: [TeamSetup; 2],
+        ctx: MatchContext,
+        sink: S,
+    ) -> Self {
         let mut play = TeamPlay::new(cfg, teams);
         play.offside_clamp = true;
         let hz = cfg.physics.time.tick_hz;
@@ -213,9 +232,11 @@ impl<S: FrameSink> LiveMatch<S> {
             .saturating_mul(60)
             .saturating_mul(hz);
         let mut rng = MatchRng::new(seed);
-        let dynamics = Dynamics::new(
+        let dynamics = Dynamics::with_context(
             &play.teams,
             &cfg.dynamics,
+            &ctx,
+            &cfg.context,
             rng.get(Stream::Init),
             cfg.physics.time.tick_hz,
         );
@@ -246,7 +267,14 @@ impl<S: FrameSink> LiveMatch<S> {
             ),
             ctrl: ControlGrid::new(cfg.physics.pitch.length_m, cfg.physics.pitch.width_m),
             ball_model: BallModel::new(&cfg.physics),
-            env: BallEnv::default(),
+            env: BallEnv {
+                wind: ctx.wind(),
+                rain: ctx.rain,
+                pitch_bounce: ctx.pitch_quality,
+            },
+            context: ctx,
+            ctx_cfg: cfg.context.clone(),
+            pitch_noise: ctx.reception_penalty(&cfg.context),
             phys: cfg.physics.clone(),
             dec: cfg.decision.clone(),
             dyn_cfg: cfg.dynamics.clone(),
@@ -814,9 +842,10 @@ impl<S: FrameSink> LiveMatch<S> {
         let press = self.pressure_around(team, self.pos(n));
         let skill = self.play.teams[team].skills[slot].control;
         let bonus = if interceptor { c.intercept_bonus } else { 0.0 };
-        let p = sigmoid(
+        let p = (sigmoid(
             c.base + c.skill_gain * skill - c.speed_cost * rel - c.pressure_cost * press + bonus,
-        );
+        ) - self.pitch_noise)
+            .clamp(0.0, 1.0);
         let roll = self.rng.get(Stream::Duels).next_f32();
         if roll < p {
             if let Some(k) = kicker_team.filter(|_| self.shot.is_none()) {
@@ -1024,6 +1053,16 @@ impl<S: FrameSink> LiveMatch<S> {
             &mut self.world.body,
             &self.dyn_cfg,
         );
+    }
+
+    /// Контекст матча.
+    pub fn context(&self) -> &MatchContext {
+        &self.context
+    }
+
+    /// Коэффициенты влияния контекста.
+    pub fn context_config(&self) -> &ContextConfig {
+        &self.ctx_cfg
     }
 
     /// Текущая динамика матча (для CLI и отладки).

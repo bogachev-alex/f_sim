@@ -6,7 +6,8 @@ pub mod model;
 
 pub use model::DynAttrs;
 
-use crate::config::DynamicsConfig;
+use crate::config::{ContextConfig, DynamicsConfig};
+use crate::context::{MatchContext, NEUTRAL_STAKES, NEUTRAL_TEMPERATURE_C};
 use crate::physics::body::BodyParams;
 use crate::positioning::team::TeamSetup;
 use crate::rng::Rng;
@@ -37,15 +38,69 @@ pub struct Dynamics {
     refresh_ticks: u32,
     temperature_c: f32,
     stakes: f32,
+    /// Множитель `control`, `long_pass`, `cross` от дождя.
+    rain_skill_scale: f32,
+    /// Добавка к размаху уверенности от ставок.
+    stakes_delta: f32,
 }
 
 impl Dynamics {
-    /// Стартовое состояние: форма дня разыгрывается один раз из `Stream::Init`.
+    /// Нейтральный контекст: прежнее поведение без погоды, поля, трибун и ставок.
     pub fn new(teams: &[TeamSetup; 2], cfg: &DynamicsConfig, rng: &mut Rng, hz: u32) -> Self {
+        Self::build(
+            teams,
+            cfg,
+            rng,
+            hz,
+            NEUTRAL_TEMPERATURE_C,
+            NEUTRAL_STAKES,
+            1.0,
+            0.0,
+            [(0.0, 0.0); 2],
+        )
+    }
+
+    /// Стартовое состояние с контекстом матча: погода, поле, трибуны и ставки.
+    pub fn with_context(
+        teams: &[TeamSetup; 2],
+        cfg: &DynamicsConfig,
+        ctx: &MatchContext,
+        ctx_cfg: &ContextConfig,
+        rng: &mut Rng,
+        hz: u32,
+    ) -> Self {
+        Self::build(
+            teams,
+            cfg,
+            rng,
+            hz,
+            ctx.temperature_c,
+            ctx.stakes,
+            ctx.rain_skill_scale(ctx_cfg),
+            ctx.stakes_delta(ctx_cfg),
+            [ctx.home_shift(0, ctx_cfg), ctx.home_shift(1, ctx_cfg)],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        teams: &[TeamSetup; 2],
+        cfg: &DynamicsConfig,
+        rng: &mut Rng,
+        hz: u32,
+        temperature_c: f32,
+        stakes: f32,
+        rain_skill_scale: f32,
+        stakes_delta: f32,
+        home_shift: [(f32, f32); 2],
+    ) -> Self {
         let mut d = Dynamics {
             fatigue: [0.0; PLAYERS],
             confidence: [cfg.confidence.start; PLAYERS],
-            morale: [cfg.morale.start; 2],
+            morale: [
+                model::clamp01(cfg.morale.start + home_shift[0].0),
+                model::clamp01(cfg.morale.start + home_shift[1].0),
+            ],
             form: [1.0; PLAYERS],
             attrs: [[DynAttrs::default(); SLOTS]; 2],
             base_skills: [[Skills::default(); SLOTS]; 2],
@@ -59,9 +114,16 @@ impl Dynamics {
             }; SLOTS]; 2],
             next_refresh: 0,
             refresh_ticks: (REFRESH_PERIOD_S * hz as f32).ceil() as u32,
-            temperature_c: cfg.default_temperature_c,
-            stakes: cfg.default_stakes,
+            temperature_c,
+            stakes,
+            rain_skill_scale,
+            stakes_delta,
         };
+        for (k, shift) in home_shift.iter().enumerate() {
+            for i in 0..SLOTS {
+                d.confidence[k * SLOTS + i] = model::clamp01(cfg.confidence.start + shift.1);
+            }
+        }
         for (k, team) in teams.iter().enumerate() {
             d.attrs[k] = team.dyn_attrs;
             d.base_skills[k] = team.skills;
@@ -141,7 +203,11 @@ impl Dynamics {
         let f = self.form[n];
         let cm = f * model::conf_mult(self.confidence[n], cfg);
         let sk = cm * model::tech_mult(self.fatigue[n], cfg);
-        setup.skills[slot] = self.base_skills[team][slot].scaled(sk);
+        let mut skills = self.base_skills[team][slot].scaled(sk);
+        skills.control = model::clamp01(skills.control * self.rain_skill_scale);
+        skills.long_pass = model::clamp01(skills.long_pass * self.rain_skill_scale);
+        skills.cross = model::clamp01(skills.cross * self.rain_skill_scale);
+        setup.skills[slot] = skills;
         setup.mental[slot] = self.base_mental[team][slot].scaled(cm);
         setup.concentration[slot] = model::clamp01(
             self.base_concentration[team][slot]
@@ -187,7 +253,9 @@ impl Dynamics {
     }
 
     fn bump(&mut self, team: usize, slot: usize, amount: f32, cfg: &DynamicsConfig) {
-        let swing = model::confidence_swing(self.attrs[team][slot].pressure_handling, cfg);
+        let ph = self.attrs[team][slot].pressure_handling;
+        let mut swing = model::confidence_swing(ph, cfg);
+        swing *= 1.0 + self.stakes_delta * (1.0 - model::clamp01(ph));
         let c = &mut self.confidence[team * SLOTS + slot];
         *c = model::clamp01(*c + amount * swing);
     }

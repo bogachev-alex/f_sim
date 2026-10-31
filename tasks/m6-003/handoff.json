@@ -1,0 +1,40 @@
+{
+  "task": "m6-003",
+  "status": "done",
+  "summary": "Added MatchContext (weather, pitch, home/crowd, stakes, referee) with config/context.json and ContextConfig validation. Dynamics applies rain skill penalty, temperature, stakes pressure and home morale/confidence shifts; LiveMatch::with_context feeds BallEnv wind/rain/pitch bounce and reception noise. Neutral defaults keep hashes bit-identical. CLI match gained rain/wind/temp/pitch/home/crowd/stakes overrides. New tests cover neutrality, effects and statistical pass accuracy.",
+  "commit": "a9ef239",
+  "branch": "feat/m6-003",
+  "files": [
+    "config/context.json",
+    "config/dynamics.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/context.rs",
+    "crates/fsim-core/src/config/dynamics.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/context.rs",
+    "crates/fsim-core/src/dynamics/mod.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/tests/new_context.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-003",
+      "status": "ok",
+      "note": "Context config, model inputs, CLI overrides, neutral defaults; tests and full checks pass."
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

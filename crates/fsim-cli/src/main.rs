@@ -74,6 +74,30 @@ enum Cmd {
         /// Минут матча; без флага — полный матч таймами с перерывом.
         #[arg(long)]
         minutes: Option<f32>,
+        /// Дождь 0–1; без флага — из `context.json`.
+        #[arg(long)]
+        rain: Option<f32>,
+        /// Ветер вдоль поля, м/с.
+        #[arg(long)]
+        wind_x: Option<f32>,
+        /// Ветер поперёк поля, м/с.
+        #[arg(long)]
+        wind_y: Option<f32>,
+        /// Температура, °C.
+        #[arg(long)]
+        temp: Option<f32>,
+        /// Качество поля 0–1.
+        #[arg(long)]
+        pitch_quality: Option<f32>,
+        /// Домашняя команда: A или B.
+        #[arg(long, value_parser = ["A", "B"])]
+        home: Option<String>,
+        /// Заполненность трибун 0–1.
+        #[arg(long)]
+        crowd: Option<f32>,
+        /// Ставки матча 0–1.
+        #[arg(long)]
+        stakes: Option<f32>,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -189,9 +213,42 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             formation_a,
             formation_b,
             minutes,
+            rain,
+            wind_x,
+            wind_y,
+            temp,
+            pitch_quality,
+            home,
+            crowd,
+            stakes,
             dir,
         } => {
             let cfg = Config::load_dir(&dir)?;
+            let mut ctx = cfg.context.default;
+            if let Some(v) = rain {
+                ctx.rain = v;
+            }
+            if let Some(v) = wind_x {
+                ctx.wind_x_ms = v;
+            }
+            if let Some(v) = wind_y {
+                ctx.wind_y_ms = v;
+            }
+            if let Some(v) = temp {
+                ctx.temperature_c = v;
+            }
+            if let Some(v) = pitch_quality {
+                ctx.pitch_quality = v;
+            }
+            if let Some(h) = home {
+                ctx.home = Some(if h == "A" { 0 } else { 1 });
+            }
+            if let Some(v) = crowd {
+                ctx.crowd_fill = v;
+            }
+            if let Some(v) = stakes {
+                ctx.stakes = v;
+            }
             let mut teams = Vec::new();
             for (st, fm) in [(&style_a, &formation_a), (&style_b, &formation_b)] {
                 let style = cfg.styles.get(st).ok_or("стиль не найден")?;
@@ -203,7 +260,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 )?);
             }
             let [a, b]: [TeamSetup; 2] = teams.try_into().map_err(|_| "две команды")?;
-            let mut m = LiveMatch::new(seed, &cfg, [a, b], NoopSink);
+            let mut m = LiveMatch::with_context(seed, &cfg, [a, b], ctx, NoopSink);
             let hz = cfg.physics.time.tick_hz as f32;
             let (len, full) = match minutes {
                 Some(min) => {

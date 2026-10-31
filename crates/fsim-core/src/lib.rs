@@ -3,6 +3,7 @@
 
 pub mod arrival;
 pub mod attrs;
+pub mod clock;
 pub mod config;
 pub mod curves;
 pub mod data;

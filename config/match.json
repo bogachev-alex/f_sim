@@ -1,0 +1,7 @@
+{
+  "stoppage_factor": 0.5,
+  "added_min_minutes": 1,
+  "added_max_minutes": 6,
+  "hard_stop_s": 20.0,
+  "halftime_recovery_s": 600.0
+}

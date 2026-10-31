@@ -1,0 +1,49 @@
+{
+  "task": "m6-002",
+  "status": "done",
+  "summary": "Added clock.rs (Phase/MatchClock: stoppage accumulation, clamped added time, dead/loose + hard-stop end) and config/match.json + MatchConfig (in Config and embedded). LiveMatch plays halves, half-time recovery, swapped kick-off, continuous ticks, Finished no-op step, run_full, phase/is_finished, MatchStats::added_time_s. CLI --minutes is optional (omitted = full match, prints added times and final minute); old flag unchanged. WASM run_to stops at Finished. New tests cover clock, full match, half-time, determinism. Golden hashes unchanged.",
+  "commit": "4d7405b",
+  "branch": "feat/m6-002",
+  "files": [
+    "config/match.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/clock.rs",
+    "crates/fsim-core/src/config/match_rules.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/tests/new_match_structure.rs",
+    "crates/fsim-wasm/src/lib.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-002",
+      "note": "halves, half-time, added time, full time",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- match --seed 1",
+      "ok": true
+    },
+    {
+      "cmd": "./target/release/fsim match --seed 1 (0.34 s)",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "CLI uses optional --minutes (no --full flag); omitted runs the full match.",
+    "MatchClock has an extra added_fixed bookkeeping field."
+  ]
+}

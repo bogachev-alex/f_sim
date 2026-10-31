@@ -71,9 +71,9 @@ enum Cmd {
         formation_a: String,
         #[arg(long, default_value = "4-3-3")]
         formation_b: String,
-        /// Минут матча.
-        #[arg(long, default_value_t = 10.0)]
-        minutes: f32,
+        /// Минут матча; без флага — полный матч таймами с перерывом.
+        #[arg(long)]
+        minutes: Option<f32>,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -205,9 +205,25 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             let [a, b]: [TeamSetup; 2] = teams.try_into().map_err(|_| "две команды")?;
             let mut m = LiveMatch::new(seed, &cfg, [a, b], NoopSink);
             let hz = cfg.physics.time.tick_hz as f32;
-            m.run((minutes * 60.0 * hz) as u32);
+            let (len, full) = match minutes {
+                Some(min) => {
+                    m.run((min * 60.0 * hz) as u32);
+                    (format!("{min} мин"), false)
+                }
+                None => {
+                    m.run_full();
+                    ("полный матч".to_string(), true)
+                }
+            };
             let s = m.stats;
-            println!("матч {style_a} {formation_a} против {style_b} {formation_b}, {minutes} мин, seed {seed}");
+            println!(
+                "матч {style_a} {formation_a} против {style_b} {formation_b}, {len}, seed {seed}"
+            );
+            if full {
+                println!("тайм 1: добавлено {} мин", s.added_time_s[0] / 60);
+                println!("тайм 2: добавлено {} мин", s.added_time_s[1] / 60);
+                println!("конец матча: {:.1} мин", m.world.tick as f32 / hz / 60.0);
+            }
             for k in 0..2 {
                 let acc = if s.passes[k] > 0 {
                     100.0 * s.passes_ok[k] as f32 / s.passes[k] as f32

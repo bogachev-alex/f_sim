@@ -10,6 +10,7 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 - Morale and confidence saturate (0.03 / 0.99) in lopsided scores. From m6-001; recheck after goals are calibrated.
 
 ## Behavior to revisit
+- Free kicks (m6-006c): 23-38 direct and 7-19 indirect free kicks per team per match, but only 1-3 shots and 0 goals from them (seeds 1-3); the taker mostly passes. Fine for now; recheck conversion once fouls are calibrated (real: about 11 fouls per team).
 - Corners (m6-006b): goals from corners are far too frequent (seed 1: 4 goals from 9 corners for team A; seeds 1-3 about 7 of 29, the test only bounds 0.25, real about 0.03). Corner counts are low (1-9 per team) and almost no short corners (0 in seeds 1-3). Aerial duels won: 22-51 per team per match, header shots only 1-3. Total goals rose again to 21-35 per match. All calibration (M8), but watch that goals/shots do not mask rule bugs.
 - Set pieces (m6-006a): goal kicks are almost all short (seeds 1-3: 0-2 long of 5-24 per team) even for the default styles; throw-in success about 45-55%; 21-48 throw-ins per team per match (real about 20). Goal-kick style split is only tested between `positional` and `direct_long_ball`. Recheck after pass accuracy is calibrated.
 - Team intent changes on about 70% of re-evaluations (`intent.commit_margin = 0.0`, forced re-pick after `max_hold_s`). m5-003. Tune with the viewer layer open.

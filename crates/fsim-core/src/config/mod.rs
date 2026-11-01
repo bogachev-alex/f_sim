@@ -3,6 +3,7 @@
 
 mod aerial;
 mod attributes;
+mod coach;
 mod composites;
 mod context;
 mod curves;
@@ -26,6 +27,7 @@ mod xt;
 
 pub use aerial::{AerialConfig, ContestConfig};
 pub use attributes::Attributes;
+pub use coach::CoachConfig;
 pub use composites::Composites;
 pub use context::ContextConfig;
 pub use curves::{CurveSpec, CurvesConfig};
@@ -171,6 +173,7 @@ impl ConfigSource for FsSource<'_> {
 pub struct Config {
     pub attributes: Attributes,
     pub aerial: AerialConfig,
+    pub coach: CoachConfig,
     pub composites: Composites,
     pub physics: PhysicsConfig,
     pub curves: CurvesConfig,
@@ -210,6 +213,7 @@ impl Config {
     pub fn load_from(src: &dyn ConfigSource) -> Result<Config, ConfigError> {
         let attributes = Attributes::from_json(&src.read("attributes.json")?)?;
         let aerial = AerialConfig::from_json(&src.read("aerial.json")?)?;
+        let coach = CoachConfig::from_json(&src.read("coach.json")?)?;
         let composites = Composites::from_json(&src.read("composites.json")?, &attributes)?;
         let physics = PhysicsConfig::from_json(&src.read("physics.json")?)?;
         let curves = CurvesConfig::from_json(&src.read("response_curves.json")?)?;
@@ -248,6 +252,7 @@ impl Config {
         let cfg = Config {
             attributes,
             aerial,
+            coach,
             composites,
             physics,
             curves,

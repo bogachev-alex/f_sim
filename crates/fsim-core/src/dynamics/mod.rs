@@ -9,7 +9,7 @@ pub use model::DynAttrs;
 use crate::config::{ContextConfig, DynamicsConfig};
 use crate::context::{MatchContext, NEUTRAL_STAKES, NEUTRAL_TEMPERATURE_C};
 use crate::physics::body::BodyParams;
-use crate::positioning::team::TeamSetup;
+use crate::positioning::team::{BenchPlayer, TeamSetup};
 use crate::rng::Rng;
 use crate::skills::{Mental, Skills};
 use crate::world::{World, PLAYERS};
@@ -238,6 +238,19 @@ impl Dynamics {
             self.apply_effective(k, setup, body, cfg);
         }
         true
+    }
+
+    /// Выход запасного на слот (`REQ-M6-008`): его базовые значения, свежая усталость и
+    /// нейтральная уверенность. День-форма слота не пересэмплируется (без RNG).
+    pub fn substitute(&mut self, team: usize, slot: usize, p: &BenchPlayer, cfg: &DynamicsConfig) {
+        let n = team * SLOTS + slot;
+        self.attrs[team][slot] = p.dyn_attrs;
+        self.base_skills[team][slot] = p.skills;
+        self.base_mental[team][slot] = p.mental;
+        self.base_concentration[team][slot] = p.concentration;
+        self.base_body[team][slot] = p.body;
+        self.fatigue[n] = 0.0;
+        self.confidence[n] = model::clamp01(cfg.confidence.start);
     }
 
     /// Немедленный пересчёт одного игрока после события.

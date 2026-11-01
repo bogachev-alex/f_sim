@@ -13,6 +13,7 @@ macro_rules! files {
 files!(
     "attributes.json",
     "aerial.json",
+    "coach.json",
     "composites.json",
     "physics.json",
     "response_curves.json",

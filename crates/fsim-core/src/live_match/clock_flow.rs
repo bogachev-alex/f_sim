@@ -34,6 +34,7 @@ impl<S: FrameSink> LiveMatch<S> {
     pub(super) fn halftime(&mut self) {
         self.clock.phase = Phase::HalfTime;
         self.recover(self.match_cfg.halftime_recovery_s);
+        self.coach_halftime();
         let team = 1 - self.clock.kicked_off_first as usize;
         self.kickoff(team, true);
         self.intents = [TeamIntent::INITIAL; 2];

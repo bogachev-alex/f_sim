@@ -40,6 +40,27 @@ impl<S: FrameSink> LiveMatch<S> {
         };
     }
 
+    /// Тестовая ручка (`REQ-M6-008`): счёт без розыгрыша.
+    #[doc(hidden)]
+    pub fn debug_set_score(&mut self, goals: [u32; 2]) {
+        self.stats.goals = goals;
+    }
+
+    /// Тестовая ручка (`REQ-M6-008`): часы во втором тайме на заданной минуте.
+    #[doc(hidden)]
+    pub fn debug_set_minute(&mut self, minute: f32) {
+        self.world.tick = (minute.max(0.0) * 60.0 * self.hz as f32) as u32;
+        self.clock.phase = Phase::SecondHalf;
+        self.clock.half_end_tick = self.world.tick.saturating_add(self.half_ticks());
+        self.coach_next_eval = self.world.tick;
+    }
+
+    /// Тестовая ручка (`REQ-M6-008`): одна оценка тренера прямо сейчас.
+    #[doc(hidden)]
+    pub fn debug_coach_eval(&mut self) {
+        self.coach_tick();
+    }
+
     /// Тестовая ручка (`REQ-M6-007`): мировая позиция вратаря команды.
     #[doc(hidden)]
     pub fn debug_keeper_pos(&self, team: usize) -> Vec2 {

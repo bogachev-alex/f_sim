@@ -369,6 +369,17 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.saves[k],
                     s.xg[k]
                 );
+                println!(
+                    "{}: вратарь — выходов {} (выиграно {}), ловли {}, отбивы {}, ввод: руки {} / низом {} / дальний {}",
+                    ["A", "B"][k],
+                    s.keeper_rushes[k],
+                    s.keeper_rush_wins[k],
+                    s.keeper_claims[k],
+                    s.keeper_punches[k],
+                    s.keeper_throws[k],
+                    s.keeper_short[k],
+                    s.keeper_long[k]
+                );
             }
             let cal: Vec<String> = s
                 .pass_calibration

@@ -6,7 +6,7 @@
     "k_speed": 0.0002,
     "k_sprint": 0.0005,
     "sprint_frac": 0.85,
-    "stamina_gain": 0.5,
+    "stamina_gain": 0.482,
     "fitness_gain": 0.3,
     "recovery_per_s": 0.0005,
     "recovery_gain": 0.5,

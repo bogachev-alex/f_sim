@@ -2,7 +2,7 @@
 //! обороны, обязанности защитников, движение к целям. Общая часть сценариев (`scenario_sim`)
 //! и матча (`live_match`): они отличаются тем, откуда берутся мяч и владелец.
 
-use crate::config::{Config, DefenseConfig, PositioningConfig};
+use crate::config::{Config, DefenseConfig, KeeperPosition, PositioningConfig};
 use crate::defense::{select_owner, DefenseState, Inputs, Plan, DUTY_OWNER, DUTY_ZONAL, NO_REF};
 use crate::physics::body::step_body;
 use crate::positioning::anchors::{compute, Pitch, ShapeInput};
@@ -40,6 +40,7 @@ pub struct TeamPlay {
     pub teams: [TeamSetup; 2],
     lines: [LineState; 2],
     pos_cfg: PositioningConfig,
+    keeper_pos: KeeperPosition,
     def_cfg: DefenseConfig,
     defense: [DefenseState; 2],
     plans: [Plan; 2],
@@ -47,6 +48,7 @@ pub struct TeamPlay {
     owner: [Option<usize>; 2],
     prev_owner_team: usize,
     pub pitch: Pitch,
+    goal_width_m: f32,
     dt: f32,
     walk: f32,
     tick_hz: u32,
@@ -62,6 +64,7 @@ pub struct TeamPlay {
 impl TeamPlay {
     pub fn new(cfg: &Config, teams: [TeamSetup; 2]) -> TeamPlay {
         let pos_cfg = cfg.positioning.clone();
+        let keeper_pos = cfg.keeper.position.clone();
         let transition_s = [0, 1].map(|k| {
             lerp(
                 pos_cfg.phase.transition_slow_s,
@@ -77,6 +80,7 @@ impl TeamPlay {
             teams,
             lines,
             pos_cfg,
+            keeper_pos,
             def_cfg: cfg.defense.clone(),
             defense: [DefenseState::new(), DefenseState::new()],
             plans: [Plan::new(), Plan::new()],
@@ -86,6 +90,7 @@ impl TeamPlay {
                 length: cfg.physics.pitch.length_m,
                 width: cfg.physics.pitch.width_m,
             },
+            goal_width_m: cfg.physics.goal.width_m,
             dt: cfg.physics.dt(),
             walk: cfg.physics.player.gait_walk_fraction,
             tick_hz: cfg.physics.time.tick_hz,
@@ -154,6 +159,17 @@ impl TeamPlay {
                 &self.lines[k].dev,
                 &mut self.anchors[k],
             );
+            // Вратарь стоит на биссектрисе мяч–штанги (`REQ-M6-007`); у самой линии
+            // биссектриса вырождена, поэтому остаётся старый якорь у штанги.
+            if input.ball.x >= self.keeper_pos.depth_min_m {
+                self.anchors[k][0] = crate::keeper::position::anchor(
+                    input.ball,
+                    self.goal_width_m,
+                    self.teams[k].style.line_height,
+                    self.teams[k].skills[0].gk_positioning,
+                    &self.keeper_pos,
+                );
+            }
             // Удалённый игрок стоит за полем: его якорь — маркер, а не место в форме.
             for (i, a) in self.anchors[k].iter_mut().enumerate() {
                 let n = k * SLOTS + i;

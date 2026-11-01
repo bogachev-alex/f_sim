@@ -25,6 +25,18 @@ pub struct Skills {
     pub awareness: f32,
     pub press_resist: f32,
     pub gk_shot_stop: f32,
+    /// Игра на выходе и на навесах (`REQ-M6-007`): `aerial_command`, `handling`, позиция.
+    pub gk_command: f32,
+    /// Выходы один на один: `rushing_out`, `one_on_ones`, `reflexes`.
+    pub gk_rush: f32,
+    /// Ввод мяча: `kicking`, `throwing`, `passing`.
+    pub gk_distribution: f32,
+    /// Удар ногой вратаря (сырой атрибут), 0–1.
+    pub kicking: f32,
+    /// Бросок рукой вратаря (сырой атрибут), 0–1.
+    pub throwing: f32,
+    /// Позиционная игра вратаря (сырой атрибут), 0–1.
+    pub gk_positioning: f32,
 }
 
 /// Ментальные значения и черты, которые читают решения (после кривых отклика).
@@ -52,6 +64,14 @@ impl Skills {
                 })
                 .sum()
         };
+        let special = |m: &std::collections::BTreeMap<String, f32>| -> f32 {
+            m.iter()
+                .map(|(attr, w)| {
+                    let a = Attr::from_name(attr).expect("атрибуты проверены при загрузке");
+                    w * curves.eval(a, attrs[a as usize])
+                })
+                .sum()
+        };
         Skills {
             short_pass: comp("short_pass"),
             long_pass: comp("long_pass"),
@@ -60,28 +80,20 @@ impl Skills {
             dribble: comp("dribble"),
             finish: comp("finish"),
             long_shot: comp("long_shot"),
-            free_kick: composites
-                .1
-                .iter()
-                .map(|(attr, w)| {
-                    let a = Attr::from_name(attr).expect("атрибуты проверены при загрузке");
-                    w * curves.eval(a, attrs[a as usize])
-                })
-                .sum(),
-            penalty: composites
-                .2
-                .iter()
-                .map(|(attr, w)| {
-                    let a = Attr::from_name(attr).expect("атрибуты проверены при загрузке");
-                    w * curves.eval(a, attrs[a as usize])
-                })
-                .sum(),
+            free_kick: special(&composites.1),
+            penalty: special(&composites.2),
             tackle: comp("tackle"),
             aerial: comp("aerial"),
             shield: comp("shield"),
             awareness: comp("awareness"),
             press_resist: comp("press_resist"),
             gk_shot_stop: comp("gk_shot_stop"),
+            gk_command: special(&composites.3),
+            gk_rush: special(&composites.4),
+            gk_distribution: special(&composites.5),
+            kicking: curves.eval(Attr::kicking, attrs[Attr::kicking as usize]),
+            throwing: curves.eval(Attr::throwing, attrs[Attr::throwing as usize]),
+            gk_positioning: curves.eval(Attr::gk_positioning, attrs[Attr::gk_positioning as usize]),
         }
     }
 }
@@ -126,6 +138,12 @@ impl Skills {
             awareness: clamp01(self.awareness * m),
             press_resist: clamp01(self.press_resist * m),
             gk_shot_stop: clamp01(self.gk_shot_stop * m),
+            gk_command: clamp01(self.gk_command * m),
+            gk_rush: clamp01(self.gk_rush * m),
+            gk_distribution: clamp01(self.gk_distribution * m),
+            kicking: clamp01(self.kicking * m),
+            throwing: clamp01(self.throwing * m),
+            gk_positioning: clamp01(self.gk_positioning * m),
         }
     }
 }

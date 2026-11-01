@@ -17,6 +17,7 @@ files!(
     "physics.json",
     "response_curves.json",
     "formations.json",
+    "keeper.json",
     "perf.json",
     "sandbox.json",
     "positioning.json",

@@ -74,7 +74,7 @@
     "wall_proximity_bias": 0.015,
     "keeper_shift_m": 1.2,
     "keeper_depth_m": 1.0,
-    "shot_max_m": 32.0,
+    "shot_max_m": 45.0,
     "loft_margin_m": 0.3,
     "vertical_sigma_m": 1.1,
     "loft_over_wall": 0.7,

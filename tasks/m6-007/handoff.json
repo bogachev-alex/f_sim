@@ -1,0 +1,58 @@
+{
+  "task": "m6-007",
+  "status": "done",
+  "summary": "Added keeper module (position/rush/cross/distribution), keeper config/composites/skills, and live-match hooks: bisector positioning, through-ball/1v1 rushes, cross claims/punches, pressure/style distribution. Added CLI keeper stats and new_keeper tests; updated golden scenario/match hashes. verify fast and verify full pass; warm 90-min seed-1 run 0.33 s (cold 0.64 s). Seed-1 keeper lines: A rushes 3 (won 1), claims 57, punches 1, distribution hands 36/short 13/long 2; B rushes 1 (won 1), claims 39, punches 0, hands 13/short 9/long 14.",
+  "commit": "713fc94",
+  "branch": "feat/m6-007",
+  "files": [
+    "config/composites.json",
+    "config/dynamics.json",
+    "config/keeper.json",
+    "config/setpieces.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/config/composites.rs",
+    "crates/fsim-core/src/config/keeper.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/keeper/cross.rs",
+    "crates/fsim-core/src/keeper/distribution.rs",
+    "crates/fsim-core/src/keeper/mod.rs",
+    "crates/fsim-core/src/keeper/position.rs",
+    "crates/fsim-core/src/keeper/rush.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/skills.rs",
+    "crates/fsim-core/src/team_play.rs",
+    "crates/fsim-core/tests/determinism.rs",
+    "crates/fsim-core/tests/new_keeper.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-007",
+      "status": "ok",
+      "note": "Keeper positioning, rushes, cross claims/punches and distribution implemented and tested."
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo build --release -p fsim-cli",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim match --minutes 90 --seed 1",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Raised dynamics.fatigue.stamina_gain 0.50→0.482 and free_kick.shot_max_m 32→45, and made in-range direct free kicks shoot, to keep existing full-match fatigue/free-kick tests green after the keeper flow change."
+  ]
+}

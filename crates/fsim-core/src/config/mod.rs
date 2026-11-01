@@ -10,6 +10,7 @@ mod decision;
 mod defense;
 mod dynamics;
 mod formations;
+mod keeper;
 mod match_rules;
 mod perf;
 mod physics;
@@ -35,6 +36,7 @@ pub use decision::{
 pub use defense::{Assign, CounterPress, DefenseConfig, Marking, Owner, Press};
 pub use dynamics::{Confidence, DynamicsConfig, Fatigue, Form, Morale};
 pub use formations::{Formations, Slot};
+pub use keeper::{KeeperConfig, KeeperCross, KeeperDistribution, KeeperPosition, KeeperRush};
 pub use match_rules::MatchConfig;
 pub use perf::PerfConfig;
 pub use physics::PhysicsConfig;
@@ -173,6 +175,7 @@ pub struct Config {
     pub physics: PhysicsConfig,
     pub curves: CurvesConfig,
     pub formations: Formations,
+    pub keeper: KeeperConfig,
     pub perf: PerfConfig,
     pub sandbox: SandboxConfig,
     pub positioning: PositioningConfig,
@@ -211,6 +214,7 @@ impl Config {
         let physics = PhysicsConfig::from_json(&src.read("physics.json")?)?;
         let curves = CurvesConfig::from_json(&src.read("response_curves.json")?)?;
         let formations = Formations::from_json(&src.read("formations.json")?)?;
+        let keeper = KeeperConfig::from_json(&src.read("keeper.json")?)?;
         let perf = PerfConfig::from_json(&src.read("perf.json")?)?;
         let sandbox = SandboxConfig::from_json(&src.read("sandbox.json")?)?;
         let positioning = PositioningConfig::from_json(&src.read("positioning.json")?)?;
@@ -248,6 +252,7 @@ impl Config {
             physics,
             curves,
             formations,
+            keeper,
             perf,
             sandbox,
             positioning,

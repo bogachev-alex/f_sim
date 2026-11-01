@@ -47,7 +47,7 @@ fn golden_value() {
 }
 
 /// Хэш сценария `possession_flips` для seed 42 и 2000 тиков; сверяется с WASM.
-pub const GOLDEN_SCENARIO: u64 = 0x9b8b_2ac2_7a45_f18d;
+pub const GOLDEN_SCENARIO: u64 = 0xb12b_ef49_c96b_b924;
 
 #[test]
 fn scenario_golden_value() {
@@ -70,7 +70,7 @@ fn scenario_repeatable_and_seed_dependent() {
 }
 
 /// Хэш матча `positional` против `gegenpress` (4-3-3), seed 42, 6000 тиков; сверяется с WASM.
-pub const GOLDEN_MATCH: u64 = 0x1fb8_3755_7eab_c9da;
+pub const GOLDEN_MATCH: u64 = 0xdadc_605b_42c2_937f;
 
 fn match_hash() -> u64 {
     let c = embedded::config().unwrap();

@@ -6,7 +6,7 @@ use crate::aerial::{self, Contender, MAX_CONTENDERS};
 use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
 use crate::config::{
-    AerialConfig, Config, ContextConfig, DecisionConfig, DynamicsConfig, MatchConfig,
+    AerialConfig, Config, ContextConfig, DecisionConfig, DynamicsConfig, KeeperConfig, MatchConfig,
     OffsideConfig, PhysicsConfig, RefereeConfig, SetPiecesConfig,
 };
 use crate::context::MatchContext;
@@ -14,6 +14,7 @@ use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind,
 use crate::defense::{DUTY_CHASE, DUTY_RECEIVE};
 use crate::dynamics::Dynamics;
 use crate::intent::{self, IntentInput, TeamIntent};
+use crate::keeper::{self, distribution};
 use crate::physics::ball::{BallEnv, BallModel};
 use crate::pitch_control::ControlGrid;
 use crate::positioning::lerp;
@@ -40,6 +41,12 @@ const CONTROL_REACT_S: f32 = 0.2;
 const CONTROL_SOFTNESS_S: f32 = 0.5;
 /// Выше этой высоты контакт с мячом считается приёмом в воздухе, м.
 const AIR_CONTACT_Z_M: f32 = 0.4;
+/// Боковой перекос удара кулаком вратаря: ближе к бровке, чем к центру, доля от направления.
+const PUNCH_WIDE_BIAS: f32 = 0.8;
+/// Дольше секунды вратарь не бежит на навес: иначе оставляет ворота без стража.
+const CROSS_COMMIT_MAX_S: f32 = 1.0;
+/// Разброс удара кулаком, доля от `FRAC_PI_3`.
+const PUNCH_SPREAD: f32 = 0.35;
 /// Вратарь бросается за линию штанг не дальше этого запаса и встаёт чуть впереди линии ворот, м.
 const SAVE_LATERAL_MARGIN_M: f32 = 0.8;
 const SAVE_GOAL_LINE_OFFSET_M: f32 = 0.5;
@@ -58,11 +65,10 @@ const SLOW_BALL_MS: f32 = 0.6;
 /// Первый пас с аута: только в ноги, в пространство или длинный бросок.
 const THROW_IN_MASK: u16 =
     (1 << Kind::PassFeet as u8) | (1 << Kind::PassSpace as u8) | (1 << Kind::Long as u8);
-/// Первый пас от ворот: в ноги, в пространство, верхом или вынос.
-const GOAL_KICK_MASK: u16 = (1 << Kind::PassFeet as u8)
-    | (1 << Kind::PassSpace as u8)
-    | (1 << Kind::Long as u8)
-    | (1 << Kind::Clearance as u8);
+/// Короткий ввод вратаря: в ноги или в пространство.
+const KEEPER_SHORT_MASK: u16 = (1 << Kind::PassFeet as u8) | (1 << Kind::PassSpace as u8);
+/// Длинный ввод вратаря: верхом или вынос.
+const KEEPER_LONG_MASK: u16 = (1 << Kind::Long as u8) | (1 << Kind::Clearance as u8);
 /// Первый розыгрыш штрафного: пас в ноги, в пространство или верховая подача.
 const FREE_KICK_MASK: u16 =
     (1 << Kind::PassFeet as u8) | (1 << Kind::PassSpace as u8) | (1 << Kind::Long as u8);
@@ -198,6 +204,41 @@ pub struct MatchStats {
     pub penalty_goals: [u32; 2],
     pub penalty_saved: [u32; 2],
     pub penalty_missed: [u32; 2],
+    /// Вратарь (`REQ-M6-007`): выходы, выигранные выходы (мяч или срыв удара), ловли,
+    /// отбивы кулаком и ввод мяча (руки / низом / дальний).
+    pub keeper_rushes: [u32; 2],
+    pub keeper_rush_wins: [u32; 2],
+    pub keeper_claims: [u32; 2],
+    pub keeper_punches: [u32; 2],
+    pub keeper_throws: [u32; 2],
+    pub keeper_short: [u32; 2],
+    pub keeper_long: [u32; 2],
+}
+
+/// Активный выход вратаря: до какого тика и в какую точку.
+#[derive(Clone, Copy, Debug)]
+struct KeeperRushState {
+    until_tick: u32,
+    target: Vec2,
+}
+
+/// Активный один-на-один: до какого тика и скорость сближения.
+#[derive(Clone, Copy, Debug)]
+struct KeeperOneOnOne {
+    until_tick: u32,
+    closing_speed: f32,
+    target: Vec2,
+}
+
+/// Общий контекст пересмотра вратарского решения на тике.
+#[derive(Clone, Copy)]
+struct KeeperView {
+    eval: bool,
+    flying: bool,
+    airborne: bool,
+    m: usize,
+    point: Vec2,
+    half: f32,
 }
 
 /// Удар в полёте: бьющая команда и оценённая вероятность гола.
@@ -312,6 +353,14 @@ pub struct LiveMatch<S: FrameSink> {
     referee_cfg: RefereeConfig,
     setpieces_cfg: SetPiecesConfig,
     aerial_cfg: AerialConfig,
+    keeper_cfg: KeeperConfig,
+    /// Активные выходы и один-на-один по защищающимся командам.
+    keeper_rush: [Option<KeeperRushState>; 2],
+    keeper_cross: [Option<KeeperRushState>; 2],
+    keeper_one_on_one: [Option<KeeperOneOnOne>; 2],
+    /// До какого тика вратарь держит мяч перед вводом и выбранный им ввод.
+    keeper_hold_until: u32,
+    keeper_action: Option<distribution::Action>,
     /// Угловой подан не был: исполнитель вот-вот сделает подачу.
     corner_pending: bool,
     /// Тик и команда последнего углового: гол в окне считается с углового.
@@ -444,6 +493,12 @@ impl<S: FrameSink> LiveMatch<S> {
             referee_cfg: cfg.referee.clone(),
             setpieces_cfg: cfg.setpieces.clone(),
             aerial_cfg: cfg.aerial.clone(),
+            keeper_cfg: cfg.keeper.clone(),
+            keeper_rush: [None; 2],
+            keeper_cross: [None; 2],
+            keeper_one_on_one: [None; 2],
+            keeper_hold_until: 0,
+            keeper_action: None,
             corner_pending: false,
             last_corner: None,
             fk_wall_mask: 0,
@@ -605,6 +660,25 @@ impl<S: FrameSink> LiveMatch<S> {
         self.carry_since = self.world.tick;
         self.dribble_target = self.pos(n);
         self.stats.possessions[team] += 1;
+        if slot == 0 {
+            self.stats.keeper_claims[team] += 1;
+            if let Some(c) = self.keeper_cross[team] {
+                if self.world.tick <= c.until_tick {
+                    self.keeper_cross[team] = None;
+                }
+            }
+            if let Some(r) = self.keeper_rush[team] {
+                if self.world.tick <= r.until_tick {
+                    self.stats.keeper_rush_wins[team] += 1;
+                }
+            }
+            self.keeper_rush[team] = None;
+            self.keeper_cross[team] = None;
+            self.keeper_one_on_one[team] = None;
+            let pressure = self.pressure_around(team, self.pos(n));
+            self.keeper_hold_until = self.world.tick
+                + distribution::hold_ticks(pressure, self.hz, &self.keeper_cfg.distribution);
+        }
     }
 
     // ---------- шаг ----------
@@ -691,6 +765,7 @@ impl<S: FrameSink> LiveMatch<S> {
             }
         }
         self.apply_runs(owner_team, &mut mods);
+        self.keeper_reactions(&mut mods);
         self.apply_penalty_dive(&mut mods);
         for n in 0..PLAYERS {
             if self.stumble[n] > 0 {
@@ -1343,7 +1418,12 @@ impl<S: FrameSink> LiveMatch<S> {
 
     /// Вратарь в своей штрафной: ловля по навыку или отбив кулаком в поле.
     fn keeper_claim(&mut self, team: usize, gk: usize) -> bool {
-        let skill = self.play.teams[team].skills[0].gk_shot_stop;
+        let half = self.phys.pitch.length_m * 0.5;
+        let b = world_to_team(team, self.ball2(), half);
+        if b.x > PENALTY_AREA_DEPTH_M || b.y.abs() > PENALTY_AREA_WIDTH_M * 0.5 {
+            return self.header_pass(team, gk, b);
+        }
+        let skill = self.play.teams[team].skills[0].gk_command;
         let p = aerial::claim_probability(skill, &self.aerial_cfg);
         let (roll, spread) = {
             let r = self.rng.get(Stream::Duels);
@@ -1353,10 +1433,14 @@ impl<S: FrameSink> LiveMatch<S> {
         if roll < p {
             self.acquire(gk);
         } else {
+            self.stats.keeper_punches[team] += 1;
             let out = if team == 0 { 1.0 } else { -1.0 };
-            let ang = spread * core::f32::consts::FRAC_PI_3;
-            let v = Vec2::new(out * libm::cosf(ang), libm::sinf(ang))
-                * self.aerial_cfg.keeper_punch_speed_ms;
+            let wide = if self.ball2().y >= 0.0 { 1.0 } else { -1.0 };
+            let dir = Vec2::new(out, wide * PUNCH_WIDE_BIAS).normalize_or_zero();
+            let ang = spread * PUNCH_SPREAD * core::f32::consts::FRAC_PI_3;
+            let (ca, sa) = (libm::cosf(ang), libm::sinf(ang));
+            let dir = Vec2::new(dir.x * ca - dir.y * sa, dir.x * sa + dir.y * ca);
+            let v = dir * self.aerial_cfg.keeper_punch_speed_ms;
             self.world.ball_vel = Vec3::new(v.x, v.y, 0.0);
             self.world.ball_pos.z = self.phys.ball.radius_m;
             self.last_touch_team = team;
@@ -1431,6 +1515,7 @@ impl<S: FrameSink> LiveMatch<S> {
             PassMode {
                 restart: None,
                 skill: Some(skill),
+                keeper_action: None,
             },
         );
         true
@@ -1457,7 +1542,7 @@ impl<S: FrameSink> LiveMatch<S> {
         let c = self.dec.control.clone();
         if self.shot.is_none()
             && self.world.ball_pos.z > c.reach_height_m
-            && self.resolve_aerial_contact()
+            && (self.keeper_cross_claim() || self.resolve_aerial_contact())
         {
             return;
         }
@@ -2024,6 +2109,42 @@ impl<S: FrameSink> LiveMatch<S> {
         }
     }
 
+    /// Тестовая ручка (`REQ-M6-007`): положить мяч в мировую точку с мировой скоростью.
+    #[doc(hidden)]
+    pub fn debug_place_ball(&mut self, pos: Vec2, vel: Vec2) {
+        self.world.ball_pos = Vec3::new(pos.x, pos.y, self.phys.ball.radius_m);
+        self.world.ball_vel = Vec3::new(vel.x, vel.y, 0.0);
+        self.prev_ball = self.world.ball_pos;
+        self.shot = None;
+        self.keeper_rush = [None; 2];
+        self.keeper_cross = [None; 2];
+        self.keeper_one_on_one = [None; 2];
+        self.state = BallState::Loose { last_team: 1 };
+    }
+
+    /// Тестовая ручка (`REQ-M6-007`): положить летящий мяч в мировую точку с высотой.
+    #[doc(hidden)]
+    pub fn debug_place_ball_air(&mut self, pos: Vec2, vel: Vec3) {
+        self.world.ball_pos = Vec3::new(pos.x, pos.y, vel.z.max(self.phys.ball.radius_m));
+        self.world.ball_vel = Vec3::new(vel.x, vel.y, 0.0);
+        self.prev_ball = self.world.ball_pos;
+        self.shot = None;
+        self.keeper_rush = [None; 2];
+        self.keeper_cross = [None; 2];
+        self.keeper_one_on_one = [None; 2];
+        self.state = BallState::Flight {
+            team: 1,
+            kicker: (SLOTS + 7) as u8,
+            receiver: None,
+        };
+    }
+
+    /// Тестовая ручка (`REQ-M6-007`): мировая позиция вратаря команды.
+    #[doc(hidden)]
+    pub fn debug_keeper_pos(&self, team: usize) -> Vec2 {
+        self.pos(team.min(1) * SLOTS)
+    }
+
     /// Прямо поставить матч на пенальти команде `team` (для тестов; `REQ-M6-006`).
     #[doc(hidden)]
     pub fn debug_award_penalty(&mut self, team: usize, taker: Option<usize>) {
@@ -2269,6 +2390,36 @@ impl<S: FrameSink> LiveMatch<S> {
         self.clock.phase = Phase::SecondHalf;
     }
 
+    /// Ввод вратаря: в своей штрафной выбирает длинный/короткий/бросок по стилю и давлению.
+    fn keeper_choice(
+        &mut self,
+        k: usize,
+        slot: usize,
+        restart: Option<RestartKind>,
+        half: f32,
+    ) -> Option<distribution::Action> {
+        if slot != 0 {
+            return None;
+        }
+        let b = world_to_team(k, self.ball2(), half);
+        let in_area = b.x <= PENALTY_AREA_DEPTH_M && b.y.abs() <= PENALTY_AREA_WIDTH_M * 0.5;
+        if !in_area && restart != Some(RestartKind::GoalKick) {
+            return None;
+        }
+        let pressure = self.pressure_around(k, self.ball2());
+        let (long_roll, short_roll) = {
+            let r = self.rng.get(Stream::Duels);
+            (r.next_f32(), r.next_f32())
+        };
+        Some(distribution::action(
+            &self.play.teams[k].style,
+            pressure,
+            long_roll,
+            short_roll,
+            &self.keeper_cfg.distribution,
+        ))
+    }
+
     #[inline(never)]
     fn maybe_decide(&mut self) {
         let BallState::Carried { team, slot } = self.state else {
@@ -2278,6 +2429,10 @@ impl<S: FrameSink> LiveMatch<S> {
             return;
         }
         let (k, slot) = (team as usize, slot as usize);
+        if slot == 0 && self.world.tick < self.keeper_hold_until {
+            self.next_decision = self.keeper_hold_until;
+            return;
+        }
         if self.corner_pending && self.restart_kind == RestartKind::Corner {
             self.corner_pending = false;
             self.execute_corner(k, slot);
@@ -2294,6 +2449,14 @@ impl<S: FrameSink> LiveMatch<S> {
             opp_pos[i] = world_to_team(k, self.pos((1 - k) * SLOTS + i), half);
             opp_vel[i] = vec_to_team(k, self.vel((1 - k) * SLOTS + i));
         }
+        let restart = match self.restart_restrict.take() {
+            Some((team, kind)) if team as usize == k => Some(kind),
+            other => {
+                self.restart_restrict = other;
+                None
+            }
+        };
+        self.keeper_action = self.keeper_choice(k, slot, restart, half);
         let ctx = Ctx {
             cfg: &self.dec,
             phys: &self.phys,
@@ -2307,16 +2470,9 @@ impl<S: FrameSink> LiveMatch<S> {
             opp: &self.play.teams[1 - k],
             held_s: self.held_seconds(),
         };
-        let rng = self.rng.get(Stream::Decision);
         let morale = self.dynamics.morale[k];
         let fatigue = self.dynamics.fatigue[k * SLOTS + slot];
-        let restart = match self.restart_restrict.take() {
-            Some((team, kind)) if team as usize == k => Some(kind),
-            other => {
-                self.restart_restrict = other;
-                None
-            }
-        };
+        let rng = self.rng.get(Stream::Decision);
         let mut intent = IntentBonus::new(
             &self.dec.intent,
             &self.intents[k],
@@ -2336,9 +2492,12 @@ impl<S: FrameSink> LiveMatch<S> {
                         .min_pass_p(t.min_pass_p);
                 }
                 RestartKind::GoalKick => {
-                    intent = intent
-                        .restrict(GOAL_KICK_MASK, f32::INFINITY)
-                        .offside_exempt();
+                    let mask = if self.keeper_action == Some(distribution::Action::Long) {
+                        KEEPER_LONG_MASK
+                    } else {
+                        KEEPER_SHORT_MASK
+                    };
+                    intent = intent.restrict(mask, f32::INFINITY).offside_exempt();
                 }
                 RestartKind::Penalty => {
                     intent = intent.restrict(PENALTY_SHOT_MASK, f32::INFINITY);
@@ -2354,8 +2513,9 @@ impl<S: FrameSink> LiveMatch<S> {
                     let goal = Vec2::new(pitch.length_m, 0.0);
                     let shot =
                         kind == RestartKind::DirectFreeKick && goal.distance(me) <= fk.shot_max_m;
+                    // Прямой штрафной в дальности — только удар.
                     let mask = if shot {
-                        FREE_KICK_SHOT_MASK
+                        FREE_KICK_SHOT_MASK & (1 << Kind::Shot as u8)
                     } else {
                         FREE_KICK_MASK
                     };
@@ -2373,6 +2533,18 @@ impl<S: FrameSink> LiveMatch<S> {
                 _ => {}
             }
         }
+        if slot == 0 && restart != Some(RestartKind::GoalKick) {
+            if let Some(a) = self.keeper_action {
+                let (mask, max_m) = match a {
+                    distribution::Action::Long => (KEEPER_LONG_MASK, f32::INFINITY),
+                    distribution::Action::Throw => {
+                        (KEEPER_SHORT_MASK, self.keeper_cfg.distribution.throw_max_m)
+                    }
+                    distribution::Action::Short => (KEEPER_SHORT_MASK, f32::INFINITY),
+                };
+                intent = intent.restrict(mask, max_m).offside_exempt();
+            }
+        }
         let d = decision::decide_with_intent(
             &ctx,
             &intent,
@@ -2388,6 +2560,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.decision_tick = self.world.tick;
         self.decision_team = k as u8;
         self.next_decision = self.world.tick + self.secs_to_ticks(self.dec.period_s);
+        let keeper_action = self.keeper_action.take();
         match chosen.kind {
             Kind::Dribble => {
                 self.dribble_target = team_to_world(k, chosen.point, half);
@@ -2412,6 +2585,7 @@ impl<S: FrameSink> LiveMatch<S> {
                 PassMode {
                     restart,
                     skill: None,
+                    keeper_action,
                 },
             ),
         }
@@ -2601,6 +2775,14 @@ impl<S: FrameSink> LiveMatch<S> {
         };
         if header {
             sigma += self.aerial_cfg.header_sigma_extra_deg;
+        }
+        if let Some(o) = self.keeper_one_on_one[1 - k] {
+            if self.world.tick <= o.until_tick {
+                sigma += keeper::rush::closing_sigma(o.closing_speed, &self.keeper_cfg.rush)
+                    .to_degrees();
+                self.stats.keeper_rush_wins[1 - k] += 1;
+                self.keeper_one_on_one[1 - k] = None;
+            }
         }
         let sigma = sigma.to_radians();
         let to = Vec2::new(goal_x, y_aim);
@@ -2803,6 +2985,7 @@ impl<S: FrameSink> LiveMatch<S> {
             PassMode {
                 restart: Some(RestartKind::Corner),
                 skill: Some(cross),
+                keeper_action: None,
             },
         );
     }
@@ -2849,6 +3032,39 @@ impl<S: FrameSink> LiveMatch<S> {
             .max(s.base * 0.25)
     }
 
+    /// Вратарь на выходе под навес: ловит или отбивает кулаком без общей верховой борьбы.
+    fn keeper_cross_claim(&mut self) -> bool {
+        if self.restart_restrict.is_some() && self.restart_kind == RestartKind::ThrowIn {
+            return false;
+        }
+        let half = self.phys.pitch.length_m * 0.5;
+        for team in 0..2 {
+            let b = world_to_team(team, self.ball2(), half);
+            if b.x > PENALTY_AREA_DEPTH_M || b.y.abs() > PENALTY_AREA_WIDTH_M * 0.5 {
+                continue;
+            }
+            let gk = team * SLOTS;
+            let reach = aerial::keeper_reach_m(
+                self.dec.shot.save.reach_height_m,
+                self.play.teams[team].skills[0].gk_command,
+                &self.aerial_cfg,
+            );
+            if self.world.ball_pos.z > reach + self.phys.ball.radius_m {
+                continue;
+            }
+            let a = Vec2::new(self.prev_ball.x, self.prev_ball.y);
+            let d = decision_dist_segment(self.pos(gk), a, self.ball2());
+            if d > self.keeper_cfg.rush.dive_reach_m {
+                continue;
+            }
+            self.keeper_cross[team] = None;
+            if self.keeper_claim(team, gk) {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Выполнение паса: идеальный запуск плюс ошибка по навыку и давлению, дальше физика.
     fn execute_pass(
         &mut self,
@@ -2877,7 +3093,12 @@ impl<S: FrameSink> LiveMatch<S> {
             held_s: self.held_seconds(),
         };
         let launch = decision::pass_launch(&ctx, c.kind, snap.mates_pos[slot], c.point);
-        let skill = mode.skill.unwrap_or_else(|| match c.kind {
+        let keeper_skill = mode.keeper_action.map(|a| match a {
+            distribution::Action::Throw => self.play.teams[k].skills[slot].throwing,
+            distribution::Action::Long => self.play.teams[k].skills[slot].kicking,
+            distribution::Action::Short => self.play.teams[k].skills[slot].gk_distribution,
+        });
+        let skill = mode.skill.or(keeper_skill).unwrap_or_else(|| match c.kind {
             Kind::PassFeet | Kind::PassSpace => self.play.teams[k].skills[slot].short_pass,
             Kind::Through => {
                 0.5 * (self.play.teams[k].skills[slot].short_pass
@@ -2886,6 +3107,13 @@ impl<S: FrameSink> LiveMatch<S> {
             _ => self.play.teams[k].skills[slot].long_pass,
         });
         let mut sig_a = decision_angle_sigma(&ctx, skill, pressure);
+        let mut sig_scale = 1.0;
+        if slot == 0 && mode.keeper_action.is_some() {
+            sig_scale = distribution::sigma_scale(
+                self.play.teams[k].skills[0].gk_distribution,
+                &self.keeper_cfg.distribution,
+            );
+        }
         let mut speed_cap = f32::INFINITY;
         if mode.restart == Some(RestartKind::ThrowIn) {
             let t = &self.setpieces_cfg.throw_in;
@@ -2893,9 +3121,10 @@ impl<S: FrameSink> LiveMatch<S> {
             speed_cap = t.speed_max_ms;
         }
         let sig_v = decision_speed_sigma(&ctx, skill, pressure);
+        sig_a *= sig_scale;
         let (ea, ev) = {
             let r = self.rng.get(Stream::Execution);
-            (r.next_normal() * sig_a, r.next_normal() * sig_v)
+            (r.next_normal() * sig_a, r.next_normal() * sig_v * sig_scale)
         };
         let dir = (to - from).normalize_or_zero();
         let (ca, sa) = (libm::cosf(ea), libm::sinf(ea));
@@ -2931,6 +3160,15 @@ impl<S: FrameSink> LiveMatch<S> {
                     Kind::PassFeet | Kind::PassSpace => self.stats.goal_kicks_short[k] += 1,
                     Kind::Long | Kind::Clearance => self.stats.goal_kicks_long[k] += 1,
                     _ => {}
+                }
+            }
+        }
+        if slot == 0 {
+            if let Some(a) = mode.keeper_action {
+                match a {
+                    distribution::Action::Throw => self.stats.keeper_throws[k] += 1,
+                    distribution::Action::Short => self.stats.keeper_short[k] += 1,
+                    distribution::Action::Long => self.stats.keeper_long[k] += 1,
                 }
             }
         }
@@ -3094,6 +3332,321 @@ impl<S: FrameSink> LiveMatch<S> {
         self.goalkeeper_reaction(mods);
     }
 
+    /// Вратарские хуки (`REQ-M6-007`): навесы, выходы, один-на-один. Не перекрывают
+    /// реакцию на удар — там вратарь уже бросается к линии ворот.
+    #[inline(never)]
+    fn keeper_reactions(&mut self, mods: &mut MoveMods) {
+        if self.shot.is_some() || matches!(self.state, BallState::Dead { .. }) {
+            return;
+        }
+        let flying = matches!(
+            self.state,
+            BallState::Flight { .. } | BallState::Loose { .. }
+        );
+        let period = self
+            .secs_to_ticks(self.keeper_cfg.rush.eval_period_s)
+            .max(1);
+        let eval = self.world.tick.is_multiple_of(period);
+        let active = self.keeper_rush.iter().any(Option::is_some)
+            || self.keeper_cross.iter().any(Option::is_some)
+            || self.keeper_one_on_one.iter().any(Option::is_some);
+        if !eval && !active {
+            return;
+        }
+        let half = self.phys.pitch.length_m * 0.5;
+        let mut points = [Vec2::ZERO; PREDICT_POINTS];
+        let mut times = [0.0f32; PREDICT_POINTS];
+        let mut m = 0;
+        if flying {
+            m = self.predict_ball(&mut points, &mut times);
+        }
+        let airborne = self.world.ball_pos.z > self.phys.ball.radius_m + AIR_CONTACT_Z_M;
+        let point = if airborne && flying {
+            self.cross_target(&points, &times, m)
+        } else {
+            points[0]
+        };
+        let view = KeeperView {
+            eval,
+            flying,
+            airborne,
+            m,
+            point,
+            half,
+        };
+        for team in 0..2 {
+            self.keeper_team(team, view, mods);
+        }
+    }
+
+    /// Активный выход или навес удерживает цель вратаря между пересмотрами решения.
+    fn reapply_keeper_target(&mut self, team: usize, gk: usize, mods: &mut MoveMods) -> bool {
+        let tick = self.world.tick;
+        if let Some(state) = self.keeper_rush[team].or(self.keeper_cross[team]) {
+            if tick <= state.until_tick {
+                self.set_keeper_target(gk, state.target, mods);
+                return true;
+            }
+            self.keeper_rush[team] = None;
+            self.keeper_cross[team] = None;
+        }
+        let Some(duel) = self.keeper_one_on_one[team] else {
+            return false;
+        };
+        if tick > duel.until_tick {
+            self.keeper_one_on_one[team] = None;
+            return false;
+        }
+        self.set_keeper_target(gk, duel.target, mods);
+        true
+    }
+
+    /// Решение вратаря одной команды на текущем пересмотре.
+    fn keeper_team(&mut self, team: usize, v: KeeperView, mods: &mut MoveMods) {
+        let gk = team * SLOTS;
+        if self.sent_off[gk] || world_to_team(team, self.ball2(), v.half).x > v.half {
+            return;
+        }
+        if self.reapply_keeper_target(team, gk, mods) || !v.eval {
+            return;
+        }
+        if v.flying && v.airborne && v.m > 0 && self.keeper_cross(team, gk, v.point, v.half, mods) {
+            return;
+        }
+        if !v.flying && self.keeper_one_on_one(team, gk, mods) {
+            return;
+        }
+        if v.flying && v.m > 0 {
+            self.keeper_rush(team, gk, v.point, v.half, mods);
+        }
+    }
+
+    /// Точка приземления верхового мяча: первая на нисходящей ветви на высоте головы.
+    fn cross_target(
+        &self,
+        points: &[Vec2; PREDICT_POINTS],
+        times: &[f32; PREDICT_POINTS],
+        m: usize,
+    ) -> Vec2 {
+        let b = self.world.ball_pos;
+        let g = self.phys.ball.gravity_ms2;
+        let h = self.aerial_cfg.default_height_m;
+        for k in 0..m {
+            let t = times[k];
+            let z = b.z + self.world.ball_vel.z * t - 0.5 * g * t * t;
+            if z <= h {
+                return points[k];
+            }
+        }
+        points[m.saturating_sub(1)]
+    }
+
+    /// Выход на навес в свою штрафную: если вратарь успевает раньше удара головой.
+    fn keeper_cross(
+        &mut self,
+        team: usize,
+        gk: usize,
+        point: Vec2,
+        half: f32,
+        mods: &mut MoveMods,
+    ) -> bool {
+        let land = world_to_team(team, point, half);
+        if land.x > PENALTY_AREA_DEPTH_M || land.y.abs() > PENALTY_AREA_WIDTH_M * 0.5 {
+            return false;
+        }
+        let t_gk = time_to_reach(
+            self.pos(gk),
+            self.vel(gk),
+            &self.world.body[gk],
+            CONTROL_REACT_S,
+            point,
+        );
+        let t_head = self.nearest_header_time(team, point);
+        if t_gk > CROSS_COMMIT_MAX_S || !keeper::cross::is_cross(true, t_gk, &self.keeper_cfg.cross)
+        {
+            return false;
+        }
+        let roll = self.rng.get(Stream::Duels).next_f32();
+        let skill = self.play.teams[team].skills[0].gk_command;
+        if !keeper::cross::should_commit(t_gk, t_head, skill, roll, &self.keeper_cfg.cross) {
+            return false;
+        }
+        let period = self
+            .secs_to_ticks(self.keeper_cfg.rush.eval_period_s)
+            .max(1);
+        self.keeper_cross[team] = Some(KeeperRushState {
+            until_tick: self.world.tick + period.saturating_mul(2),
+            target: point,
+        });
+        self.set_keeper_target(gk, point, mods);
+        true
+    }
+
+    /// Ближайшее время соперника к точке навеса.
+    fn nearest_header_time(&self, team: usize, point: Vec2) -> f32 {
+        let mut best = f32::MAX;
+        for i in 1..SLOTS {
+            let n = (1 - team) * SLOTS + i;
+            if !self.sent_off[n] {
+                best = best.min(time_to_reach(
+                    self.pos(n),
+                    self.vel(n),
+                    &self.world.body[n],
+                    CONTROL_REACT_S,
+                    point,
+                ));
+            }
+        }
+        best
+    }
+
+    /// Один-на-один: вратарь сближается по линии мяч–ворота; бросок-подкат на `gk_rush`.
+    fn keeper_one_on_one(&mut self, team: usize, gk: usize, mods: &mut MoveMods) -> bool {
+        let BallState::Carried { team: at, slot } = self.state else {
+            return false;
+        };
+        if at as usize == team {
+            return false;
+        }
+        let half = self.phys.pitch.length_m * 0.5;
+        let att = world_to_team(team, self.pos(at as usize * SLOTS + slot as usize), half);
+        if att.x > self.keeper_cfg.rush.one_on_one_range_m
+            || att.x <= self.deepest_defender(team, half)
+        {
+            return false;
+        }
+        let ball = self.ball2();
+        let goal = Vec2::new(if team == 0 { -half } else { half }, 0.0);
+        let target = ball + (goal - ball).normalize_or_zero() * self.keeper_cfg.rush.dive_reach_m;
+        let att_n = at as usize * SLOTS + slot as usize;
+        let closing = (self.vel(gk) - self.vel(att_n)).length();
+        let until = self.world.tick
+            + self
+                .secs_to_ticks(self.keeper_cfg.rush.eval_period_s)
+                .max(1);
+        self.keeper_one_on_one[team] = Some(KeeperOneOnOne {
+            until_tick: until,
+            closing_speed: closing,
+            target,
+        });
+        self.set_keeper_target(gk, target, mods);
+        if self.pos(gk).distance(ball) > self.keeper_cfg.rush.dive_reach_m {
+            return true;
+        }
+        self.keeper_duel(team, gk);
+        true
+    }
+
+    /// Бросок вратаря в ноги при один-на-один.
+    fn keeper_duel(&mut self, team: usize, gk: usize) {
+        let roll = self.rng.get(Stream::Duels).next_f32();
+        let skill = self.play.teams[team].skills[0].gk_rush;
+        self.keeper_one_on_one[team] = None;
+        self.keeper_rush[team] = None;
+        if keeper::rush::one_on_one_win(skill, roll, &self.keeper_cfg.rush) {
+            self.stats.keeper_rush_wins[team] += 1;
+            self.acquire(gk);
+        }
+    }
+
+    /// Насколько глубоко (в командных координатах) опустились полевые защитники.
+    fn deepest_defender(&self, team: usize, half: f32) -> f32 {
+        let mut deepest = f32::MIN;
+        for i in 1..SLOTS {
+            let n = team * SLOTS + i;
+            if !self.sent_off[n] {
+                deepest = deepest.max(world_to_team(team, self.pos(n), half).x);
+            }
+        }
+        deepest
+    }
+
+    /// Выход на мяч за спину обороне: соперник ближе к точке, но вратарь успевает раньше.
+    fn keeper_rush(&mut self, team: usize, gk: usize, point: Vec2, half: f32, mods: &mut MoveMods) {
+        if matches!(self.state, BallState::Flight { team: k, .. } if k as usize == team) {
+            return;
+        }
+        let target = world_to_team(team, point, half);
+        if target.x > half || target.length() > self.keeper_cfg.rush.range_m {
+            return;
+        }
+        let (d_att, t_att) = self.nearest_attacker(team, point);
+        if d_att > self.keeper_cfg.rush.attacker_near_m {
+            return;
+        }
+        let t_gk = time_to_reach(
+            self.pos(gk),
+            self.vel(gk),
+            &self.world.body[gk],
+            CONTROL_REACT_S,
+            point,
+        );
+        let roll = self.rng.get(Stream::Duels).next_f32();
+        let skill = self.play.teams[team].skills[0].gk_rush;
+        let input = keeper::rush::RushInput {
+            t_gk,
+            t_att,
+            defender_closer: self.defender_closer(team, gk, point),
+            gk_rush: skill,
+            roll,
+        };
+        if !keeper::rush::should_rush(input, &self.keeper_cfg.rush) {
+            return;
+        }
+        self.start_keeper_rush(team, gk, point, mods);
+    }
+
+    /// Запуск выхода вратаря и удержание цели на несколько периодов решения.
+    fn start_keeper_rush(&mut self, team: usize, gk: usize, point: Vec2, mods: &mut MoveMods) {
+        if self.keeper_rush[team].is_none() {
+            self.stats.keeper_rushes[team] += 1;
+        }
+        let period = self
+            .secs_to_ticks(self.keeper_cfg.rush.eval_period_s)
+            .max(1);
+        self.keeper_rush[team] = Some(KeeperRushState {
+            until_tick: self.world.tick + period.saturating_mul(3),
+            target: point,
+        });
+        self.set_keeper_target(gk, point, mods);
+    }
+
+    /// Ближайший соперник к точке и его время до неё.
+    fn nearest_attacker(&self, team: usize, point: Vec2) -> (f32, f32) {
+        let (mut d_best, mut t_best) = (f32::MAX, f32::MAX);
+        for i in 1..SLOTS {
+            let n = (1 - team) * SLOTS + i;
+            if !self.sent_off[n] {
+                d_best = d_best.min(self.pos(n).distance(point));
+                t_best = t_best.min(time_to_reach(
+                    self.pos(n),
+                    self.vel(n),
+                    &self.world.body[n],
+                    CONTROL_REACT_S,
+                    point,
+                ));
+            }
+        }
+        (d_best, t_best)
+    }
+
+    /// Есть ли свой полевой игрок ближе вратаря к точке выхода.
+    fn defender_closer(&self, team: usize, gk: usize, point: Vec2) -> bool {
+        let d_gk = self.pos(gk).distance(point);
+        (1..SLOTS).any(|i| {
+            let n = team * SLOTS + i;
+            !self.sent_off[n] && self.pos(n).distance(point) < d_gk
+        })
+    }
+
+    fn set_keeper_target(&mut self, gk: usize, point: Vec2, mods: &mut MoveMods) {
+        let a = &mut self.world.players;
+        a.anchor_x[gk] = point.x;
+        a.anchor_y[gk] = point.y;
+        a.duty[gk] = DUTY_CHASE;
+        mods.urgent[gk] = true;
+    }
+
     /// Вратарь бросается к точке, где мяч удара пересечёт линию ворот.
     fn goalkeeper_reaction(&mut self, mods: &mut MoveMods) {
         let Some(sh) = self.shot else { return };
@@ -3164,6 +3717,8 @@ impl<S: FrameSink> LiveMatch<S> {
 struct PassMode {
     restart: Option<RestartKind>,
     skill: Option<f32>,
+    /// Ввод вратаря: бросок/короткий/длинный (`REQ-M6-007`).
+    keeper_action: Option<distribution::Action>,
 }
 
 /// Снимок положений в системе команды для исполнения паса после решения.

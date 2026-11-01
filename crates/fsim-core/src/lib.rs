@@ -14,6 +14,7 @@ pub mod defense;
 pub mod dynamics;
 pub mod embedded;
 pub mod intent;
+pub mod keeper;
 pub mod live_match;
 pub mod match_loop;
 pub mod metrics;

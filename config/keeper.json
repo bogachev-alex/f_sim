@@ -1,0 +1,46 @@
+{
+  "position": {
+    "depth_min_m": 1.2,
+    "depth_max_m": 8.0,
+    "sweeper_gain": 0.9,
+    "skill_gain": 1.1,
+    "threat_range_m": 40.0,
+    "threat_near_m": 5.5,
+    "lateral_margin_m": 0.8
+  },
+  "rush": {
+    "eval_period_s": 0.5,
+    "time_margin_s": 0.15,
+    "range_m": 38.0,
+    "attacker_near_m": 12.0,
+    "one_on_one_range_m": 18.0,
+    "p_base": 0.1,
+    "p_gain": 0.2,
+    "p_max": 0.5,
+    "dive_reach_m": 1.6,
+    "duel_base": 0.2,
+    "duel_gain": 0.55,
+    "sigma_gain_deg": 9.0,
+    "closing_ref_ms": 8.0
+  },
+  "cross": {
+    "commit_margin_s": 0.15,
+    "head_horizon_s": 3.0,
+    "commit_base": 0.3,
+    "commit_gain": 0.6
+  },
+  "distribution": {
+    "hold_s": 0.0,
+    "hold_max_s": 1.6,
+    "hold_pressure_gain": 0.75,
+    "throw_max_m": 18.0,
+    "press_radius_m": 8.0,
+    "long_base": 0.25,
+    "long_direct_gain": 0.55,
+    "long_buildup_gain": 0.38,
+    "long_pressure_gain": 0.35,
+    "throw_base": 0.4,
+    "throw_buildup_gain": 0.3,
+    "sigma_gain": 1.4
+  }
+}

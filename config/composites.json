@@ -13,5 +13,8 @@
   "shield":       { "strength": 0.45, "balance": 0.30, "technique": 0.25 },
   "awareness":    { "anticipation": 0.40, "concentration": 0.30, "vision": 0.30 },
   "press_resist": { "first_touch": 0.30, "composure": 0.30, "agility": 0.20, "vision": 0.20 },
-  "gk_shot_stop": { "reflexes": 0.45, "handling": 0.25, "gk_positioning": 0.30 }
+  "gk_shot_stop": { "reflexes": 0.45, "handling": 0.25, "gk_positioning": 0.30 },
+  "gk_command":   { "aerial_command": 0.60, "handling": 0.20, "gk_positioning": 0.20 },
+  "gk_rush":      { "rushing_out": 0.45, "one_on_ones": 0.35, "reflexes": 0.20 },
+  "gk_distribution": { "kicking": 0.45, "throwing": 0.25, "passing": 0.30 }
 }

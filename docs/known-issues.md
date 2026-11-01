@@ -27,7 +27,7 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 - `tasks/m5-005/handoff.json` was written by hand after a DSH transport error; evidence is my own `just check`.
 
 ## Code health
-- `crates/fsim-core/src/live_match.rs` is about 2,240 lines. Split into `live_match/` submodules in a cleanup task before M6 ends.
+- `live_match.rs` was split into `live_match/*.rs` (m6-007b): root 799 lines, children 47-432. `dynamics/mod.rs` is 274 lines; the decide/explain lookahead block is duplicated.
 - `crates/fsim-core/src/dynamics/mod.rs` is 274 lines (limit for new files is 250).
 - Duplicated lookahead block in `decision::decide` and `decision::explain`.
 

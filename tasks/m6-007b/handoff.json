@@ -1,0 +1,63 @@
+{
+  "task": "m6-007b",
+  "status": "done",
+  "summary": "Split live_match.rs into a 799-line root plus 13 topic modules (largest 432 lines) by script, preserving code/comments; only visibility changed. Seed-1 90-min CLI output is byte-identical to pre-split and golden hashes are untouched. Added 4 tests in new_keeper_more.rs: rush monotonicity/closer-defender, 100-seed through-ball rush rate (20-80%, higher gk_rush wins more), goal-kick style spread >=0.15 with repeatability, and keeper-carried-ball-inside-area over 3 full matches. Added one root doc-hidden hook, debug_place_through_ball, and updated codemap. verify fast and full pass.",
+  "commit": "60dd418",
+  "branch": "feat/m6-007b",
+  "files": [
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/live_match/clock_flow.rs",
+    "crates/fsim-core/src/live_match/contact.rs",
+    "crates/fsim-core/src/live_match/debug.rs",
+    "crates/fsim-core/src/live_match/decision_flow.rs",
+    "crates/fsim-core/src/live_match/duels.rs",
+    "crates/fsim-core/src/live_match/helpers.rs",
+    "crates/fsim-core/src/live_match/keeper_flow.rs",
+    "crates/fsim-core/src/live_match/movement.rs",
+    "crates/fsim-core/src/live_match/referee_flow.rs",
+    "crates/fsim-core/src/live_match/restarts.rs",
+    "crates/fsim-core/src/live_match/setpiece_flow.rs",
+    "crates/fsim-core/src/live_match/shots.rs",
+    "crates/fsim-core/src/live_match/step.rs",
+    "crates/fsim-core/tests/new_keeper_more.rs",
+    "docs/agents/codemap.md"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-007",
+      "note": "Four missing keeper tests added; refactor is behavior-neutral.",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- match --minutes 90 --seed 1 (before/after cmp)",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -q -p fsim-core --test new_keeper_more",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -q -p fsim-core --test determinism",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -q -p fsim-core --test alloc",
+      "ok": true
+    },
+    {
+      "cmd": "verify fast crate=fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "To keep the root under 800 lines while adding the test hook, public accessors explain_decision/recover/half_len live in child modules (still pub).",
+    "All child-module methods are pub(super), including some only used within their own module."
+  ]
+}

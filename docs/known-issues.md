@@ -35,4 +35,4 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 ## Tooling
 - DeepSeek API drops connections now and then (`TRANSPORT`, `/models` timeouts). `scripts/dsh_run.sh` retries up to 3 times in the same clone.
 - DSH handoff `summary` is limited to 600 characters (stated in `AGENTS.md`).
-- `main` is ahead of GitHub (pipeline commits, M5, M6 so far): not pushed.
+- `main` is ahead of GitHub (pipeline commits, M5, M6): not pushed.

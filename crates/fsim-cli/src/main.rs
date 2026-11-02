@@ -37,6 +37,22 @@ enum Cmd {
         /// Матч positional против gegenpress (4-3-3) вместо песочницы.
         #[arg(long)]
         game: bool,
+        /// Полный матч с запасными, контекстом и тренером вместо песочницы.
+        #[arg(long)]
+        full: bool,
+        /// Домашняя команда для `--full`: 0 или 1; без флага — нейтрально.
+        #[arg(long, value_parser = clap::value_parser!(u8).range(0..=1))]
+        home: Option<u8>,
+        /// Дождь 0–1 для `--full`.
+        #[arg(long)]
+        rain: Option<f32>,
+        /// Включить ИИ тренера для `--full`.
+        #[arg(long)]
+        coach: bool,
+        #[arg(long, default_value = "positional")]
+        style_a: String,
+        #[arg(long, default_value = "gegenpress")]
+        style_b: String,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -102,6 +118,10 @@ enum Cmd {
         /// Включить ИИ тренера (`REQ-M6-008`); по умолчанию выключен.
         #[arg(long)]
         coach: bool,
+        /// Проверка бюджета времени: три полных матча, минимум времени и ненулевой выход
+        /// при превышении `perf.match_budget_s`.
+        #[arg(long)]
+        check_budget: bool,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -146,10 +166,30 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             ticks,
             scenario,
             game,
+            full,
+            home,
+            rain,
+            coach,
+            style_a,
+            style_b,
             dir,
         } => {
             let cfg = Config::load_dir(&dir)?;
-            let h = if game {
+            let h = if full {
+                let ctx = fsim_core::context::MatchContext {
+                    home,
+                    rain: rain.unwrap_or(cfg.context.default.rain),
+                    ..cfg.context.default
+                };
+                fsim_core::live_match::run_full_match(
+                    seed,
+                    &cfg,
+                    [&style_a, &style_b],
+                    ["4-3-3", "4-3-3"],
+                    ctx,
+                    coach,
+                )?
+            } else if game {
                 fsim_core::live_match::run_match(
                     seed,
                     ticks,
@@ -226,6 +266,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             crowd,
             stakes,
             coach,
+            check_budget,
             dir,
         } => {
             let cfg = Config::load_dir(&dir)?;
@@ -265,6 +306,27 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 )?);
             }
             let [a, b]: [TeamSetup; 2] = teams.try_into().map_err(|_| "две команды")?;
+            if check_budget {
+                let mut best = f64::INFINITY;
+                for _ in 0..3 {
+                    let mut m =
+                        LiveMatch::with_context(seed, &cfg, [a.clone(), b.clone()], ctx, NoopSink);
+                    if coach {
+                        m.set_coach(CoachMode::On);
+                    }
+                    let start = std::time::Instant::now();
+                    m.run_full();
+                    best = best.min(start.elapsed().as_secs_f64());
+                }
+                let limit = cfg.perf.match_budget_s;
+                println!("бюджет полного матча: минимум {best:.3} с при лимите {limit:.3} с");
+                if best > limit {
+                    return Err(
+                        format!("полный матч {best:.3} с дольше бюджета {limit:.3} с").into(),
+                    );
+                }
+                return Ok(());
+            }
             let mut m = LiveMatch::with_context(seed, &cfg, [a, b], ctx, NoopSink);
             if coach {
                 m.set_coach(CoachMode::On);

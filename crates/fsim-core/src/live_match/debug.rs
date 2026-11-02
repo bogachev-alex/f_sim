@@ -86,4 +86,16 @@ impl<S: FrameSink> LiveMatch<S> {
             }
         }
     }
+
+    /// Тестовая ручка (`REQ-M6-004`): розыгрыш с остановки заданного вида.
+    #[doc(hidden)]
+    pub fn debug_start_dead(&mut self, team: usize, point: Vec2, kind: RestartKind) {
+        self.start_dead(team.min(1), point, false, kind);
+    }
+
+    /// Тестовая ручка (`REQ-M6-004`): первый пас после остановки не проверяется на офсайд.
+    #[doc(hidden)]
+    pub fn debug_offside_exempt(&self) -> bool {
+        self.offside_exempt
+    }
 }

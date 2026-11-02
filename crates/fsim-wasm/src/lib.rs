@@ -13,10 +13,11 @@ pub use sink::RecordingSink;
 
 use fsim_core::attrs::Attrs;
 use fsim_core::config::Config;
+use fsim_core::context::MatchContext;
 use fsim_core::curves::CurveSet;
 use fsim_core::data::Squad;
 use fsim_core::embedded;
-use fsim_core::live_match::{run_match, LiveMatch};
+use fsim_core::live_match::{run_full_match, run_match, LiveMatch};
 use fsim_core::match_loop::{run_sandbox, MatchSim};
 use fsim_core::physics::body::BodyParams;
 use fsim_core::positioning::team::TeamSetup;
@@ -46,6 +47,46 @@ pub fn match_hash(seed: u64, ticks: u32, style_a: &str, style_b: &str) -> Result
     Ok(format!(
         "{:016x}",
         run_match(seed, ticks, &cfg, [style_a, style_b], ["4-3-3", "4-3-3"]).map_err(err)?
+    ))
+}
+
+/// Хэш полного матча (таймы, добавленное время, контекст, тренер); должен совпадать с
+/// `fsim determinism --full`.
+#[wasm_bindgen]
+pub fn full_match_hash(
+    seed: u64,
+    style_a: &str,
+    style_b: &str,
+    home: i32,
+    rain: f32,
+    coach: bool,
+) -> Result<String, JsError> {
+    let cfg = embedded::config().map_err(err)?;
+    let home = match home {
+        -1 => None,
+        0 | 1 => Some(home as u8),
+        other => {
+            return Err(JsError::new(&format!(
+                "домашняя команда {other}: ожидалось -1/0/1"
+            )))
+        }
+    };
+    let ctx = MatchContext {
+        home,
+        rain,
+        ..cfg.context.default
+    };
+    Ok(format!(
+        "{:016x}",
+        run_full_match(
+            seed,
+            &cfg,
+            [style_a, style_b],
+            ["4-3-3", "4-3-3"],
+            ctx,
+            coach
+        )
+        .map_err(err)?
     ))
 }
 

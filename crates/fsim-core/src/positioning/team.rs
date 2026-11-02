@@ -62,6 +62,20 @@ pub struct TeamSetup {
     pub bench: Vec<BenchPlayer>,
 }
 
+/// Позиции синтетической скамейки по кругу индексов.
+const BENCH_POSITIONS: [Position; 7] = [
+    Position::GK,
+    Position::CB,
+    Position::FB,
+    Position::DM,
+    Position::CM,
+    Position::W,
+    Position::ST,
+];
+
+/// Сдвиг всех атрибутов запасного от индекса: малый детерминированный разброс.
+const BENCH_VALUE_SHIFT: [f32; 7] = [0.0, 0.02, -0.02, 0.01, -0.01, 0.015, -0.015];
+
 /// Запасной с теми же производными значениями, что и слот стартового состава.
 #[derive(Clone, Copy, Debug)]
 pub struct BenchPlayer {
@@ -163,6 +177,44 @@ impl TeamSetup {
     ) -> Result<TeamSetup, String> {
         let attrs = vec![[value; ATTR_COUNT]; STARTERS];
         Self::build(cfg, formation, style, &attrs, None)
+    }
+
+    /// Как `uniform`, плюс синтетическая скамейка: позиции и сдвиги атрибутов ниже идут по
+    /// кругу индексов запаса, поэтому состав воспроизводится от одного числа `value`.
+    pub fn uniform_with_bench(
+        cfg: &Config,
+        formation: &str,
+        style: &Style,
+        value: f32,
+        bench_n: usize,
+    ) -> Result<TeamSetup, String> {
+        let mut team = Self::uniform(cfg, formation, style, value)?;
+        let curves = CurveSet::build(&cfg.curves).map_err(|e| e.to_string())?;
+        for i in 0..bench_n {
+            let pos = BENCH_POSITIONS[i % BENCH_POSITIONS.len()];
+            let v = (value + BENCH_VALUE_SHIFT[i % BENCH_VALUE_SHIFT.len()]).clamp(0.0, 1.0);
+            let d = derive(cfg, &curves, &[v; ATTR_COUNT]);
+            let run_bias = team
+                .slots
+                .iter()
+                .position(|s| s.pos == pos)
+                .map_or([1.0; 3], |slot| team.run_bias[slot]);
+            team.bench.push(BenchPlayer {
+                pos,
+                skills: d.skills,
+                body: d.body,
+                mental: d.mental,
+                dyn_attrs: d.dyn_attrs,
+                height_m: cfg.aerial.default_height_m,
+                temperament: d.temperament,
+                concentration: d.concentration,
+                work_rate: d.work_rate,
+                off_the_ball: d.off_the_ball,
+                teamwork: d.teamwork,
+                run_bias,
+            });
+        }
+        Ok(team)
     }
 
     fn build(

@@ -1,0 +1,39 @@
+{
+  "task": "m6-009",
+  "status": "done",
+  "summary": "Closed M6: rules-coverage.md maps every rule to a test; new_rules_gaps.rs covers kickoff, second-half direction, restart onside exemption, called-back advantage, strictness counts, fatigue/confidence/card morale, pitch quality and stakes. Added result_hash + run_full_match, uniform_with_bench, WASM full_match_hash, CLI determinism --full and match --check-budget, three golden full-match hashes and native/WASM checks; budget passes. New doc(hidden) hooks: debug_start_dead, debug_offside_exempt. No gameplay or config change.",
+  "commit": "4c020eb",
+  "branch": "feat/m6-009",
+  "files": [
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/live_match/debug.rs",
+    "crates/fsim-core/src/positioning/team.rs",
+    "crates/fsim-core/tests/new_full_match_golden.rs",
+    "crates/fsim-core/tests/new_rules_gaps.rs",
+    "crates/fsim-wasm/src/lib.rs",
+    "docs/agents/codemap.md",
+    "docs/agents/rules-coverage.md",
+    "justfile",
+    "scripts/wasm-determinism.mjs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-009",
+      "note": "rules coverage table, native==WASM full-match hashes, budget gate",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "just budget",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

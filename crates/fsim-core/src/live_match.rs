@@ -758,6 +758,30 @@ impl<S: FrameSink> LiveMatch<S> {
         }
         h
     }
+
+    /// Хэш результата полного матча: состояние, счёт, карточки и замены. Общий для CLI и WASM.
+    pub fn result_hash(&self) -> u64 {
+        let mut h = self.state_hash();
+        let mut mix = |x: u32| {
+            for b in x.to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x0000_0100_0000_01B3);
+            }
+        };
+        for v in self.stats.goals {
+            mix(v);
+        }
+        for v in self.stats.yellows {
+            mix(v);
+        }
+        for v in self.stats.reds {
+            mix(v);
+        }
+        for v in self.stats.subs {
+            mix(u32::from(v));
+        }
+        h
+    }
 }
 /// Режим исполнения паса: вид розыгрыша с остановки и подмена навыка (подача по `cross`).
 #[derive(Clone, Copy, Default)]
@@ -826,4 +850,37 @@ pub fn run_match(
     let mut m = LiveMatch::new(seed, cfg, [a, b], crate::sink::NoopSink);
     m.run(ticks);
     Ok(m.state_hash())
+}
+
+/// Запасных в полном матче для сверки native/WASM: синтетическая скамейка одинаковых команд.
+const FULL_MATCH_BENCH: usize = 7;
+
+/// Полный матч (таймы, перерыв, добавленное время) с контекстом и тренером.
+/// Возвращает `result_hash`; одинаков на нативной сборке и в WASM.
+pub fn run_full_match(
+    seed: u64,
+    cfg: &Config,
+    styles: [&str; 2],
+    formations: [&str; 2],
+    ctx: MatchContext,
+    coach: bool,
+) -> Result<u64, String> {
+    let mut teams = Vec::with_capacity(2);
+    for k in 0..2 {
+        let style = cfg.styles.get(styles[k]).ok_or("стиль не найден")?;
+        teams.push(TeamSetup::uniform_with_bench(
+            cfg,
+            formations[k],
+            style,
+            cfg.sandbox.uniform_attr,
+            FULL_MATCH_BENCH,
+        )?);
+    }
+    let [a, b]: [TeamSetup; 2] = teams.try_into().map_err(|_| "две команды")?;
+    let mut m = LiveMatch::with_context(seed, cfg, [a, b], ctx, crate::sink::NoopSink);
+    if coach {
+        m.set_coach(CoachMode::On);
+    }
+    m.run_full();
+    Ok(m.result_hash())
 }

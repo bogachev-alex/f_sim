@@ -1,0 +1,59 @@
+{
+  "task": "m6-008",
+  "status": "done",
+  "summary": "Added optional coach (Off default) per §4: coach.json config, TeamSetup bench from same derivation, pure subs/style/halftime rules; subs only at dead ball/half-time (keeper/sent-off excluded, 5 subs, 3 windows, gap, free HT window); style shifts clamped to max_shift of match-start base; MatchStats subs/sub_log/style_shifts/halftime_applied; CLI --coach lines verified seed 1. Golden hashes unchanged, coach-on full match ~0.36 s release, tick loop allocation-free.",
+  "commit": "dc05b12",
+  "branch": "feat/m6-008",
+  "files": [
+    "config/coach.json",
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/coach/halftime.rs",
+    "crates/fsim-core/src/coach/mod.rs",
+    "crates/fsim-core/src/coach/style.rs",
+    "crates/fsim-core/src/coach/subs.rs",
+    "crates/fsim-core/src/config/coach.rs",
+    "crates/fsim-core/src/config/mod.rs",
+    "crates/fsim-core/src/dynamics/mod.rs",
+    "crates/fsim-core/src/embedded.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/live_match/clock_flow.rs",
+    "crates/fsim-core/src/live_match/coach_flow.rs",
+    "crates/fsim-core/src/live_match/debug.rs",
+    "crates/fsim-core/src/live_match/shots.rs",
+    "crates/fsim-core/src/live_match/step.rs",
+    "crates/fsim-core/src/positioning/team.rs",
+    "crates/fsim-core/tests/new_coach.rs",
+    "crates/fsim-core/tests/new_coach_match.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M6-008",
+      "note": "coach Off default; golden hashes unchanged; all new tests pass",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -p fsim-core --test new_coach --test new_coach_match",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q -p fsim-cli -- match --seed 1 --coach",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "Test squads are built manually in new_coach_match.rs: fsim-core has no fsim-gen dev-dependency and Cargo.toml is outside the allow globs.",
+    "The requested one-line comment in fsim-analysis was skipped because that crate is not in the allow globs; no analysis behavior changed."
+  ]
+}

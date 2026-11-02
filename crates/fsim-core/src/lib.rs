@@ -5,6 +5,7 @@ pub mod aerial;
 pub mod arrival;
 pub mod attrs;
 pub mod clock;
+pub mod coach;
 pub mod config;
 pub mod context;
 pub mod curves;

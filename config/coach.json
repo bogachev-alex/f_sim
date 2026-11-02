@@ -1,0 +1,32 @@
+{
+  "max_subs": 5,
+  "max_windows": 3,
+  "min_gap_s": 60.0,
+  "eval_period_s": 30.0,
+  "fatigue_min_minute": 55.0,
+  "fatigue_threshold": 0.45,
+  "yellow_minute": 60.0,
+  "yellow_risk_threshold": 0.55,
+  "trail_minute": 60.0,
+  "lead_minute": 70.0,
+  "score_diff_ref": 2,
+  "ramp_minutes": 15.0,
+  "shift": {
+    "directness": 0.12,
+    "width_in": 0.1,
+    "press_intensity": 0.1,
+    "block_height": 0.1,
+    "line_height": 0.08,
+    "tempo": 0.08,
+    "compactness": 0.1
+  },
+  "halftime": {
+    "flank_share_threshold": 0.6,
+    "compactness_step": 0.06,
+    "press_yield_threshold": 0.05,
+    "press_intensity_step": 0.06,
+    "possession_threshold": 0.58,
+    "shots_per_pass_threshold": 0.08,
+    "directness_step": 0.05
+  }
+}

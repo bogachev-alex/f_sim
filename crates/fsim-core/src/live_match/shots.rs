@@ -220,6 +220,13 @@ impl<S: FrameSink> LiveMatch<S> {
         });
         self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
         self.stats.shots[k] += 1;
+        // Фланг удара в координатах атакующей команды — вход анализа перерыва.
+        let flank_y = if k == 0 { from.y } else { -from.y };
+        if flank_y < 0.0 {
+            self.stats.shots_left[k] += 1;
+        } else {
+            self.stats.shots_right[k] += 1;
+        }
         if header {
             self.stats.header_shots[k] += 1;
         }

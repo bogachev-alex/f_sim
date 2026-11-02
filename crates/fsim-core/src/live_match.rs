@@ -5,9 +5,10 @@
 use crate::aerial::{self, Contender, MAX_CONTENDERS};
 use crate::arrival::time_to_reach;
 use crate::clock::{MatchClock, Phase};
+use crate::coach::{style::StyleDelta, CoachMode, MAX_BENCH};
 use crate::config::{
-    AerialConfig, Config, ContextConfig, DecisionConfig, DynamicsConfig, KeeperConfig, MatchConfig,
-    OffsideConfig, PhysicsConfig, RefereeConfig, SetPiecesConfig,
+    AerialConfig, CoachConfig, Config, ContextConfig, DecisionConfig, DynamicsConfig, KeeperConfig,
+    MatchConfig, OffsideConfig, PhysicsConfig, RefereeConfig, SetPiecesConfig, Style,
 };
 use crate::context::MatchContext;
 use crate::decision::{self, Candidate, Commit, Ctx, Decision, IntentBonus, Kind, NO_SLOT};
@@ -76,6 +77,8 @@ const FREE_KICK_MASK: u16 =
 const FREE_KICK_SHOT_MASK: u16 = FREE_KICK_MASK | (1 << Kind::Shot as u8);
 /// Первый розыгрыш пенальти: только удар.
 const PENALTY_SHOT_MASK: u16 = 1 << Kind::Shot as u8;
+/// Длина журнала замен команды (`MatchStats.sub_log`).
+const SUB_LOG_LEN: usize = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BallState {
@@ -213,6 +216,15 @@ pub struct MatchStats {
     pub keeper_throws: [u32; 2],
     pub keeper_short: [u32; 2],
     pub keeper_long: [u32; 2],
+    /// Тренер (`REQ-M6-008`): замены, журнал (минута, слот, запасной), сдвиги стиля и
+    /// анализ перерыва.
+    pub subs: [u8; 2],
+    pub sub_log: [[(u16, u8, u8); SUB_LOG_LEN]; 2],
+    pub style_shifts: [u32; 2],
+    pub halftime_applied: [bool; 2],
+    /// Удары по флангам в координатах атакующей команды: вход в анализ перерыва.
+    pub shots_left: [u32; 2],
+    pub shots_right: [u32; 2],
 }
 
 /// Активный выход вратаря: до какого тика и в какую точку.
@@ -376,6 +388,15 @@ pub struct LiveMatch<S: FrameSink> {
     /// Жёлтые карточки игрока в матче (вторая — красная).
     yellows: [u8; PLAYERS],
     pending_foul: Option<PendingFoul>,
+    /// Тренер (`REQ-M6-008`): режим, коэффициенты, базовый стиль и его сдвиги.
+    coach_mode: CoachMode,
+    coach_cfg: CoachConfig,
+    coach_base: [Style; 2],
+    coach_half_delta: [StyleDelta; 2],
+    coach_next_eval: u32,
+    coach_windows: [u8; 2],
+    coach_last_sub: [Option<f32>; 2],
+    coach_bench_used: [[bool; MAX_BENCH]; 2],
 }
 
 #[inline]
@@ -384,6 +405,7 @@ fn sigmoid(x: f32) -> f32 {
 }
 
 mod clock_flow;
+mod coach_flow;
 mod contact;
 mod debug;
 mod decision_flow;
@@ -448,7 +470,6 @@ impl<S: FrameSink> LiveMatch<S> {
             interception_log: Vec::new(),
             kick_pos: Vec2::ZERO,
             kick_tick: 0,
-            play,
             xt: Xt::new(
                 cfg.xt.clone(),
                 cfg.physics.pitch.length_m,
@@ -523,6 +544,15 @@ impl<S: FrameSink> LiveMatch<S> {
             sent_off: [false; PLAYERS],
             yellows: [0; PLAYERS],
             pending_foul: None,
+            coach_mode: CoachMode::Off,
+            coach_cfg: cfg.coach.clone(),
+            coach_base: [play.teams[0].style.clone(), play.teams[1].style.clone()],
+            coach_half_delta: [StyleDelta::default(); 2],
+            coach_next_eval: 0,
+            coach_windows: [0; 2],
+            coach_last_sub: [None; 2],
+            coach_bench_used: [[false; MAX_BENCH]; 2],
+            play,
         };
         m.dynamics
             .refresh_due(0, &mut m.play.teams, &mut m.world.body, &m.dyn_cfg);

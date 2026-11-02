@@ -233,6 +233,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.sync_ball_flags();
         self.sink.frame(self.world.tick, &self.world);
         self.update_clock();
+        self.coach_tick();
     }
 
     /// Состояние мяча для кадра визуализатора.

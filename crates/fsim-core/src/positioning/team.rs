@@ -6,7 +6,7 @@ use crate::config::{
     FULLBACK_ROLE_STAY,
 };
 use crate::curves::CurveSet;
-use crate::data::{Position, Squad, STARTERS};
+use crate::data::{PlayerData, Position, Squad, STARTERS};
 use crate::dynamics::DynAttrs;
 use crate::physics::body::BodyParams;
 use crate::skills::{Mental, Skills};
@@ -58,6 +58,61 @@ pub struct TeamSetup {
     pub temperament: [f32; STARTERS],
     pub cohesion: f32,
     pub familiarity: f32,
+    /// Запасные: игроки состава после первых `STARTERS`; у `uniform` пусто.
+    pub bench: Vec<BenchPlayer>,
+}
+
+/// Запасной с теми же производными значениями, что и слот стартового состава.
+#[derive(Clone, Copy, Debug)]
+pub struct BenchPlayer {
+    pub pos: Position,
+    pub skills: Skills,
+    pub body: BodyParams,
+    pub mental: Mental,
+    pub dyn_attrs: DynAttrs,
+    pub height_m: f32,
+    pub temperament: f32,
+    pub concentration: f32,
+    pub work_rate: f32,
+    pub off_the_ball: f32,
+    pub teamwork: f32,
+    pub run_bias: [f32; 3],
+}
+
+/// Производные значения одного игрока из атрибутов: одинаково для старта и скамейки.
+struct Derived {
+    body: BodyParams,
+    concentration: f32,
+    work_rate: f32,
+    off_the_ball: f32,
+    teamwork: f32,
+    skills: Skills,
+    mental: Mental,
+    dyn_attrs: DynAttrs,
+    temperament: f32,
+}
+
+fn derive(cfg: &Config, curves: &CurveSet, attrs: &[f32; ATTR_COUNT]) -> Derived {
+    let e = |a: Attr| curves.eval(a, attrs[a as usize]);
+    Derived {
+        body: BodyParams::from_attrs(attrs, curves, &cfg.physics),
+        concentration: e(Attr::concentration),
+        work_rate: e(Attr::work_rate),
+        off_the_ball: e(Attr::off_the_ball),
+        teamwork: e(Attr::teamwork),
+        skills: Skills::from_attrs(attrs, curves, &cfg.composites),
+        mental: Mental::from_attrs(attrs, curves),
+        dyn_attrs: DynAttrs {
+            stamina: e(Attr::stamina),
+            natural_fitness: e(Attr::natural_fitness),
+            recovery: e(Attr::recovery),
+            consistency: e(Attr::consistency),
+            big_matches: e(Attr::big_matches),
+            pressure_handling: e(Attr::pressure_handling),
+            leadership: e(Attr::leadership),
+        },
+        temperament: e(Attr::temperament),
+    }
 }
 
 fn group_of(pos: Position) -> Group {
@@ -190,30 +245,24 @@ impl TeamSetup {
         let mut dyn_attrs = [DynAttrs::default(); STARTERS];
         let mut temperament = [0.0; STARTERS];
         for i in 0..STARTERS {
-            body[i] = BodyParams::from_attrs(&attrs[i], &curves, &cfg.physics);
-            concentration[i] =
-                curves.eval(Attr::concentration, attrs[i][Attr::concentration as usize]);
-            work_rate[i] = curves.eval(Attr::work_rate, attrs[i][Attr::work_rate as usize]);
-            off_the_ball[i] =
-                curves.eval(Attr::off_the_ball, attrs[i][Attr::off_the_ball as usize]);
-            teamwork[i] = curves.eval(Attr::teamwork, attrs[i][Attr::teamwork as usize]);
-            skills[i] = Skills::from_attrs(&attrs[i], &curves, &cfg.composites);
+            let d = derive(cfg, &curves, &attrs[i]);
+            body[i] = d.body;
+            concentration[i] = d.concentration;
+            work_rate[i] = d.work_rate;
+            off_the_ball[i] = d.off_the_ball;
+            teamwork[i] = d.teamwork;
+            skills[i] = d.skills;
             if let Some(sq) = squad {
                 height_m[i] = sq.players[i].height_cm / 100.0;
             }
-            mental[i] = Mental::from_attrs(&attrs[i], &curves);
-            temperament[i] = curves.eval(Attr::temperament, attrs[i][Attr::temperament as usize]);
-            let e = |a: Attr| curves.eval(a, attrs[i][a as usize]);
-            dyn_attrs[i] = DynAttrs {
-                stamina: e(Attr::stamina),
-                natural_fitness: e(Attr::natural_fitness),
-                recovery: e(Attr::recovery),
-                consistency: e(Attr::consistency),
-                big_matches: e(Attr::big_matches),
-                pressure_handling: e(Attr::pressure_handling),
-                leadership: e(Attr::leadership),
-            };
+            mental[i] = d.mental;
+            temperament[i] = d.temperament;
+            dyn_attrs[i] = d.dyn_attrs;
         }
+        let bench = match squad {
+            Some(sq) => bench_from_squad(cfg, &curves, style, &sq.players[STARTERS..])?,
+            None => Vec::new(),
+        };
         Ok(TeamSetup {
             style: style.clone(),
             formation: formation.to_string(),
@@ -231,6 +280,45 @@ impl TeamSetup {
             temperament,
             cohesion: cfg.positioning.line.default_cohesion,
             familiarity: cfg.positioning.line.default_familiarity,
+            bench,
         })
     }
+}
+
+/// Запасные из остатка состава; роль берётся из данных игрока и проверяется по позиции.
+fn bench_from_squad(
+    cfg: &Config,
+    curves: &CurveSet,
+    style: &Style,
+    players: &[PlayerData],
+) -> Result<Vec<BenchPlayer>, String> {
+    let mut bench = Vec::with_capacity(players.len());
+    for p in players {
+        let attrs = p.attrs_array();
+        let d = derive(cfg, curves, &attrs);
+        let role_id = resolve_role(style, p.position, &p.role);
+        let role = cfg
+            .roles
+            .get(role_id)
+            .ok_or_else(|| format!("роль `{role_id}` не найдена"))?;
+        bench.push(BenchPlayer {
+            pos: p.position,
+            skills: d.skills,
+            body: d.body,
+            mental: d.mental,
+            dyn_attrs: d.dyn_attrs,
+            height_m: p.height_cm / 100.0,
+            temperament: d.temperament,
+            concentration: d.concentration,
+            work_rate: d.work_rate,
+            off_the_ball: d.off_the_ball,
+            teamwork: d.teamwork,
+            run_bias: [
+                role.run_bias.behind,
+                role.run_bias.overlap,
+                role.run_bias.check,
+            ],
+        });
+    }
+    Ok(bench)
 }

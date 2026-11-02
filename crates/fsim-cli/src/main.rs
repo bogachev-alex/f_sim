@@ -1,4 +1,5 @@
 use clap::{Parser, Subcommand};
+use fsim_core::coach::CoachMode;
 use fsim_core::config::Config;
 use fsim_core::live_match::LiveMatch;
 use fsim_core::match_loop::run_sandbox;
@@ -98,6 +99,9 @@ enum Cmd {
         /// Ставки матча 0–1.
         #[arg(long)]
         stakes: Option<f32>,
+        /// Включить ИИ тренера (`REQ-M6-008`); по умолчанию выключен.
+        #[arg(long)]
+        coach: bool,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -221,6 +225,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             home,
             crowd,
             stakes,
+            coach,
             dir,
         } => {
             let cfg = Config::load_dir(&dir)?;
@@ -261,6 +266,9 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             }
             let [a, b]: [TeamSetup; 2] = teams.try_into().map_err(|_| "две команды")?;
             let mut m = LiveMatch::with_context(seed, &cfg, [a, b], ctx, NoopSink);
+            if coach {
+                m.set_coach(CoachMode::On);
+            }
             let hz = cfg.physics.time.tick_hz as f32;
             let (len, full) = match minutes {
                 Some(min) => {
@@ -306,6 +314,33 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.reds[k],
                     s.advantages[k]
                 );
+                if coach {
+                    let log: Vec<String> = s.sub_log[k]
+                        .iter()
+                        .take(s.subs[k] as usize)
+                        .map(|&(minute, slot, bench)| format!("{minute}:{slot}/{bench}"))
+                        .collect();
+                    println!(
+                        "замены {}: {} ({})",
+                        ["A", "B"][k],
+                        s.subs[k],
+                        log.join(", ")
+                    );
+                    println!(
+                        "тренер {}: сдвиг стиля {} раз",
+                        ["A", "B"][k],
+                        s.style_shifts[k]
+                    );
+                    println!(
+                        "перерыв {}: {}",
+                        ["A", "B"][k],
+                        if s.halftime_applied[k] {
+                            "анализ выполнен"
+                        } else {
+                            "без анализа"
+                        }
+                    );
+                }
                 let r = s.runs_started[k];
                 println!(
                     "рывки {}: за спину {}, наложение {}, открывание {}, получено {}",

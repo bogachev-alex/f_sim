@@ -38,6 +38,8 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 - Duplicated lookahead block in `decision::decide` and `decision::explain`.
 
 ## Tooling
+- m7-007 was finished by hand after the DeepSeek API dropped the stream three times (STREAM_CLOSED, empty replies, server busy). `dsh_run.sh` now retries up to 3 attempts on transport errors, server-busy and when no handoff is written. The perf baseline (`data/perf/baseline.json`) is machine-local and untracked: the regression gate only protects against slowdowns on the same machine.
+- Disk space: each DeepSeek task clone builds its own `target` (several GB); remove `~/dsh-work/<id>` after a merge.
 - DeepSeek API drops connections now and then (`TRANSPORT`, `/models` timeouts). `scripts/dsh_run.sh` retries up to 3 times in the same clone.
 - DSH handoff `summary` is limited to 600 characters (stated in `AGENTS.md`).
 - `main` is ahead of GitHub (pipeline commits, M5, M6): not pushed.

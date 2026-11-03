@@ -1,0 +1,44 @@
+{
+  "task": "m7-003",
+  "status": "done",
+  "summary": "Added fsim-analysis batch stack: MatchRecord+telemetry, rayon runner indexed by match, §1 aggregate CIs, embedded validated config/targets.json, `fsim batch` table/JSON (exit 0). Full verify green; fsim-core untouched, goldens unchanged.\nbatch n=100 threads=8: 6.85s, 14.6 match/s. facts: goals 42.47 H, draws 0.00 L, home 0.55 H, shots 70.84 H, SoT 0.654 H, xG/shot 0.223 H, passes 593.1 H, passacc 0.413 L, setpiece 0.143 L, fouls 52.1 H, yellows 2.87 L, offsides 24.27 H, corners 13.64 H; 13/13 dev.",
+  "commit": "a8285dd",
+  "branch": "feat/m7-003",
+  "files": [
+    "config/targets.json",
+    "crates/fsim-analysis/src/aggregate.rs",
+    "crates/fsim-analysis/src/lib.rs",
+    "crates/fsim-analysis/src/record.rs",
+    "crates/fsim-analysis/src/runner.rs",
+    "crates/fsim-analysis/src/targets.rs",
+    "crates/fsim-analysis/tests/new_batch.rs",
+    "crates/fsim-cli/src/main.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M7-003",
+      "note": "batch runner, aggregates, targets, CLI command; untuned values are expected until M8",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-analysis",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- batch --n 100 --threads 8",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- batch --n 2 --threads 2 --home none --json /tmp/batch.json",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

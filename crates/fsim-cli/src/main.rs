@@ -154,6 +154,9 @@ enum Cmd {
         /// Записать записи матчей, агрегаты и статусы в JSON.
         #[arg(long)]
         json: Option<PathBuf>,
+        /// Записать сырые записи матчей (без телеметрии) в JSON для внешнего анализа.
+        #[arg(long)]
+        records: Option<PathBuf>,
         /// Записать HTML-отчёт; без значения — `data/reports/validate.html`.
         #[arg(long, num_args = 0..=1, default_missing_value = "data/reports/validate.html", value_name = "PATH")]
         report: Option<PathBuf>,
@@ -694,6 +697,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             home,
             coach,
             json,
+            records: records_path,
             report,
             check_budget,
             dir,
@@ -771,6 +775,21 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             let start = std::time::Instant::now();
             let records =
                 fsim_analysis::runner::run_batch(&spec, &cfg, &gen, &cfg.formations, threads)?;
+            if let Some(path) = &records_path {
+                let rows: Vec<serde_json::Value> = records
+                    .iter()
+                    .map(|r| {
+                        serde_json::json!({
+                            "seed": r.seed, "goals": r.goals, "shots": r.shots,
+                            "sot": r.shots_on_target, "xg": r.xg, "passes": r.passes,
+                            "passes_ok": r.passes_ok, "fouls": r.fouls, "yellows": r.yellows,
+                            "reds": r.reds, "offsides": r.offsides, "corners": r.corners,
+                            "home": r.home,
+                        })
+                    })
+                    .collect();
+                std::fs::write(path, serde_json::to_string(&rows)?)?;
+            }
             let elapsed = start.elapsed().as_secs_f64();
             let per_s = if elapsed > 0.0 {
                 records.len() as f64 / elapsed

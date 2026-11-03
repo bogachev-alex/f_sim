@@ -34,3 +34,8 @@ Order of work: dynamics -> match clock/halves -> context -> offside -> referee -
 - REQ-M7-005 HTML report with inline SVG in `data/reports/` (target / actual / status table, distributions, deviations list) and `fsim validate`.
 - REQ-M7-006 `fsim sensitivity --factor home|rain|attr:<name>|fatigue` per `docs/07-validation.md` §8.
 - REQ-M7-007 Budgets in CI: batch throughput gate and `full_match` regression gate (`config/perf.json`), part of `just check`.
+- REQ-M8-001 `fsim calibrate`: CMA-ES over a parameter list in `config/calibration.json`, common random numbers per generation, holdout sample, objective from the m7 `Validation`, checkpoints and `best.json`.
+- REQ-M8-002 Structural defects found by validation fixed (stuck ball, goals without a shot, A/B position effect, pass/turnover mechanics) with behavior tests.
+- REQ-M8-003 Manual fit: every §1 aggregate within a rough band (2x of the target range) on the default pairings.
+- REQ-M8-004 CMA-ES calibration run: aggregates and distributions in range, no red pathologies, holdout sample result holds (objective within a stated margin of the training one).
+- REQ-M8-005 Calibrated configs committed; golden hashes, tests with old bounds and `docs/known-issues.md` updated; `fsim validate` report is the acceptance evidence.

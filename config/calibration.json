@@ -1,0 +1,90 @@
+{
+  "params": [
+    {
+      "file": "decision",
+      "path": "pass.angle_sigma_worst_deg",
+      "lo": 2.0,
+      "hi": 12.0
+    },
+    {
+      "file": "decision",
+      "path": "pass.pressure_gain",
+      "lo": 0.3,
+      "hi": 1.5
+    },
+    {
+      "file": "decision",
+      "path": "duel.attempt_rate_hz",
+      "lo": 0.3,
+      "hi": 1.5
+    },
+    {
+      "file": "decision",
+      "path": "control.base",
+      "lo": 1.0,
+      "hi": 4.0
+    },
+    {
+      "file": "decision",
+      "path": "shot.angle_sigma_worst_deg",
+      "lo": 6.0,
+      "hi": 25.0
+    },
+    {
+      "file": "decision",
+      "path": "shot.max_distance_m",
+      "lo": 18.0,
+      "hi": 35.0
+    },
+    {
+      "file": "decision",
+      "path": "utility.min_pass_success",
+      "lo": 0.3,
+      "hi": 0.9
+    }
+  ],
+  "pairs": [
+    [
+      "balanced",
+      "balanced"
+    ],
+    [
+      "positional",
+      "gegenpress"
+    ],
+    [
+      "wing_play",
+      "low_block_counter"
+    ],
+    [
+      "direct_long_ball",
+      "positional"
+    ]
+  ],
+  "eval": {
+    "matches_per_pair": 30,
+    "seed0": 5000,
+    "seed_stride": 100000,
+    "home": "alternate"
+  },
+  "weights": {
+    "aggregates": 1.0,
+    "distributions": 0.5,
+    "ranges": 0.7,
+    "orderings": 0.5,
+    "pathologies": 1.0,
+    "centre_pull": 0.05
+  },
+  "cmaes": {
+    "population": 14,
+    "sigma0": 0.25,
+    "max_generations": 60,
+    "seed": 1,
+    "penalty": 1000000.0
+  },
+  "holdout": {
+    "seed0": 900000,
+    "matches_per_pair": 60,
+    "every": 10
+  }
+}

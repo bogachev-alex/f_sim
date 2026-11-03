@@ -1,46 +1,232 @@
 {
   "params": [
     {
-      "file": "decision",
-      "path": "pass.angle_sigma_worst_deg",
-      "lo": 2.0,
-      "hi": 12.0
+      "file": "referee",
+      "path": "foul.base",
+      "lo": -8.0,
+      "hi": -1.28
     },
     {
-      "file": "decision",
-      "path": "pass.pressure_gain",
-      "lo": 0.3,
-      "hi": 1.5
+      "file": "referee",
+      "path": "call.base",
+      "lo": 0.22,
+      "hi": 1.375
     },
     {
-      "file": "decision",
-      "path": "duel.attempt_rate_hz",
-      "lo": 0.3,
-      "hi": 1.5
-    },
-    {
-      "file": "decision",
-      "path": "control.base",
-      "lo": 1.0,
+      "file": "referee",
+      "path": "foul.aggression_gain",
+      "lo": 0.64,
       "hi": 4.0
+    },
+    {
+      "file": "referee",
+      "path": "card.yellow_threshold",
+      "lo": 0.536,
+      "hi": 2.02943
+    },
+    {
+      "file": "decision",
+      "path": "shot.xg.a",
+      "lo": 2.92,
+      "hi": 18.25
+    },
+    {
+      "file": "decision",
+      "path": "shot.xg.b_ln_dist",
+      "lo": 1.32,
+      "hi": 8.25
+    },
+    {
+      "file": "decision",
+      "path": "shot.goal_value",
+      "lo": 0.4,
+      "hi": 2.5
     },
     {
       "file": "decision",
       "path": "shot.angle_sigma_worst_deg",
-      "lo": 6.0,
-      "hi": 25.0
+      "lo": 4.8,
+      "hi": 30.0
     },
     {
       "file": "decision",
-      "path": "shot.max_distance_m",
-      "lo": 18.0,
-      "hi": 35.0
+      "path": "shot.angle_sigma_best_deg",
+      "lo": 1.6,
+      "hi": 10.0
+    },
+    {
+      "file": "decision",
+      "path": "shot.save.base",
+      "lo": 0.16,
+      "hi": 1.0
+    },
+    {
+      "file": "decision",
+      "path": "shot.save.gain",
+      "lo": 1.2,
+      "hi": 7.5
+    },
+    {
+      "file": "decision",
+      "path": "shot.save.parry_speed_ms",
+      "lo": 2.8,
+      "hi": 17.5
+    },
+    {
+      "file": "decision",
+      "path": "duel.range_m",
+      "lo": 0.52,
+      "hi": 2.665
+    },
+    {
+      "file": "decision",
+      "path": "duel.attempt_rate_hz",
+      "lo": 0.48,
+      "hi": 3.0
+    },
+    {
+      "file": "decision",
+      "path": "duel.skill_gain",
+      "lo": 2.0,
+      "hi": 12.5
+    },
+    {
+      "file": "decision",
+      "path": "pass.angle_sigma_worst_deg",
+      "lo": 3.6,
+      "hi": 22.5
+    },
+    {
+      "file": "decision",
+      "path": "pass.catch_radius_m",
+      "lo": 0.48,
+      "hi": 3.0
+    },
+    {
+      "file": "decision",
+      "path": "pass.receive_speed_ms",
+      "lo": 2.8,
+      "hi": 17.5
+    },
+    {
+      "file": "decision",
+      "path": "pass.speed_min_ms",
+      "lo": 5.648,
+      "hi": 20.0
+    },
+    {
+      "file": "decision",
+      "path": "pass.intercept_softness_s",
+      "lo": 0.1,
+      "hi": 0.625
+    },
+    {
+      "file": "decision",
+      "path": "control.base",
+      "lo": 0.64,
+      "hi": 4.0
+    },
+    {
+      "file": "decision",
+      "path": "control.skill_gain",
+      "lo": 1.6,
+      "hi": 10.0
+    },
+    {
+      "file": "decision",
+      "path": "control.pressure_cost",
+      "lo": 0.64,
+      "hi": 4.0
     },
     {
       "file": "decision",
       "path": "utility.min_pass_success",
-      "lo": 0.3,
-      "hi": 0.9
+      "lo": 0.18,
+      "hi": 0.9225
+    },
+    {
+      "file": "decision",
+      "path": "utility.hold_cost_per_s",
+      "lo": 0.0032,
+      "hi": 0.02
+    },
+    {
+      "file": "decision",
+      "path": "utility.risk_weight",
+      "lo": 0.8,
+      "hi": 5.0
+    },
+    {
+      "file": "decision",
+      "path": "candidates.dribble_spread_deg",
+      "lo": 28.0,
+      "hi": 175.0
+    },
+    {
+      "file": "defense",
+      "path": "press.cover_threshold",
+      "lo": 0.2,
+      "hi": 0.8675
+    },
+    {
+      "file": "defense",
+      "path": "press.engage_zone_m",
+      "lo": 18.0,
+      "hi": 92.25
+    },
+    {
+      "file": "defense",
+      "path": "press.cut_offset_m",
+      "lo": 0.6,
+      "hi": 3.75
+    },
+    {
+      "file": "defense",
+      "path": "press.cover_back_m",
+      "lo": 2.4,
+      "hi": 15.0
+    },
+    {
+      "file": "defense",
+      "path": "assign.cb_press_threshold",
+      "lo": 0.32,
+      "hi": 0.94118
+    },
+    {
+      "file": "positioning",
+      "path": "steering.far_m",
+      "lo": 5.6,
+      "hi": 35.0
+    },
+    {
+      "file": "positioning",
+      "path": "defense.line_follow_max_m",
+      "lo": 3.2,
+      "hi": 20.0
+    },
+    {
+      "file": "physics",
+      "path": "player.deceleration_ms2",
+      "lo": 2.4,
+      "hi": 15.0
+    },
+    {
+      "file": "physics",
+      "path": "player.max_speed_min_ms",
+      "lo": 4.06,
+      "hi": 9.52105
+    },
+    {
+      "file": "physics",
+      "path": "player.acceleration_max_ms2",
+      "lo": 3.19,
+      "hi": 9.5425
+    },
+    {
+      "file": "keeper",
+      "path": "position.depth_max_m",
+      "lo": 3.2,
+      "hi": 20.0
     }
   ],
   "pairs": [
@@ -62,7 +248,7 @@
     ]
   ],
   "eval": {
-    "matches_per_pair": 30,
+    "matches_per_pair": 20,
     "seed0": 5000,
     "seed_stride": 100000,
     "home": "alternate"
@@ -76,15 +262,15 @@
     "centre_pull": 0.05
   },
   "cmaes": {
-    "population": 14,
+    "population": 16,
     "sigma0": 0.25,
-    "max_generations": 60,
+    "max_generations": 200,
     "seed": 1,
     "penalty": 1000000.0
   },
   "holdout": {
     "seed0": 900000,
-    "matches_per_pair": 60,
+    "matches_per_pair": 40,
     "every": 10
   }
 }

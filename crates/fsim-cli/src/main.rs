@@ -127,8 +127,9 @@ enum Cmd {
     },
     /// Пакет полных матчей: агрегаты §1 `docs/07-validation.md` против целей.
     Batch {
-        #[arg(long, default_value_t = 200)]
-        n: usize,
+        /// Число матчей; по умолчанию 200, с `--check-budget` — 48.
+        #[arg(long)]
+        n: Option<usize>,
         /// Число потоков; по умолчанию — доступные ядра.
         #[arg(long)]
         threads: Option<usize>,
@@ -156,6 +157,17 @@ enum Cmd {
         /// Записать HTML-отчёт; без значения — `data/reports/validate.html`.
         #[arg(long, num_args = 0..=1, default_missing_value = "data/reports/validate.html", value_name = "PATH")]
         report: Option<PathBuf>,
+        /// Проверка бюджета пакета: лучший из двух прогонов и проекция на `batch_cores`.
+        #[arg(long)]
+        check_budget: bool,
+        #[arg(long, default_value = "config")]
+        dir: PathBuf,
+    },
+    /// Бюджеты производительности: базовая линия в `data/perf/baseline.json`.
+    Perf {
+        /// Перезаписать базовую линию текущими замерами.
+        #[arg(long)]
+        update: bool,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -683,6 +695,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             coach,
             json,
             report,
+            check_budget,
             dir,
         } => {
             let cfg = Config::load_dir(&dir)?;
@@ -693,6 +706,50 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 "A" => fsim_analysis::runner::HomeMode::A,
                 _ => fsim_analysis::runner::HomeMode::B,
             };
+            if check_budget {
+                let n = n.unwrap_or(48);
+                let threads = threads.unwrap_or_else(|| {
+                    fsim_analysis::budget::available_threads(cfg.perf.batch_cores)
+                });
+                let spec = fsim_analysis::runner::BatchSpec {
+                    n,
+                    seed0: seed,
+                    style_a,
+                    style_b,
+                    formation_a,
+                    formation_b,
+                    quality,
+                    home,
+                    coach,
+                    tweak: fsim_analysis::runner::Tweak::default(),
+                };
+                let timing = fsim_analysis::budget::measure_batch(
+                    &spec,
+                    &cfg,
+                    &gen,
+                    &cfg.formations,
+                    threads,
+                )?;
+                let projected = timing.projected_min(cfg.perf.batch_matches, cfg.perf.batch_cores);
+                println!(
+                    "бюджет пакета: {} матчей за {:.2} с (потоков {}), {:.4} с/матч/ядро; проекция {:.2} мин при бюджете {:.2} мин",
+                    timing.n,
+                    timing.elapsed_s,
+                    timing.threads,
+                    timing.per_core_s(),
+                    projected,
+                    cfg.perf.batch_budget_min
+                );
+                if projected > cfg.perf.batch_budget_min {
+                    return Err(format!(
+                        "проекция пакета {projected:.2} мин дольше бюджета {:.2} мин",
+                        cfg.perf.batch_budget_min
+                    )
+                    .into());
+                }
+                return Ok(());
+            }
+            let n = n.unwrap_or(200);
             let threads = threads.unwrap_or_else(|| {
                 std::thread::available_parallelism()
                     .map(|v| v.get())
@@ -816,6 +873,46 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 fsim_analysis::report::write_report(&path, &meta, &v)?;
                 println!("отчёт: {}", path.display());
             }
+        }
+        Cmd::Perf { update, dir } => {
+            let cfg = Config::load_dir(&dir)?;
+            let gen = GenConfig::from_json(&std::fs::read_to_string(dir.join("generator.json"))?)?;
+            let path = std::path::Path::new("data/perf/baseline.json");
+            let current = measure_perf(&cfg, &gen)?;
+            if update {
+                fsim_analysis::budget::write_baseline(path, &current)?;
+                println!(
+                    "базовая линия записана: полный матч {:.4} с, пакет/ядро {:.4} с",
+                    current.full_match_s, current.batch_core_s
+                );
+                return Ok(());
+            }
+            let Some(baseline) = fsim_analysis::budget::read_baseline(path)? else {
+                fsim_analysis::budget::write_baseline(path, &current)?;
+                println!("baseline created: {}", path.display());
+                println!(
+                    "полный матч {:.4} с, пакет/ядро {:.4} с",
+                    current.full_match_s, current.batch_core_s
+                );
+                return Ok(());
+            };
+            let limit = cfg.perf.full_match_regression_pct;
+            let mut best = current;
+            let mut ds = fsim_analysis::budget::regressions(&baseline, &best, limit);
+            for _ in 0..2 {
+                if ds.iter().all(|d| !d.failed) {
+                    break;
+                }
+                let again = measure_perf(&cfg, &gen)?;
+                best = fsim_analysis::budget::best_baseline(&best, &again);
+                ds = fsim_analysis::budget::regressions(&baseline, &best, limit);
+            }
+            print_delta("полный матч", &ds[0]);
+            print_delta("пакет/ядро", &ds[1]);
+            if ds.iter().any(|d| d.failed) {
+                return Err(format!("регрессия выше порога {limit:.1}%").into());
+            }
+            println!("регрессии нет");
         }
         Cmd::Validate {
             n,
@@ -1007,4 +1104,66 @@ fn report_meta(
         threads,
         elapsed_s,
     }
+}
+
+fn print_delta(name: &str, d: &fsim_analysis::budget::Delta) {
+    println!(
+        "{name}: базовая линия {:.4} с, текущая {:.4} с, {:+.1}%",
+        d.baseline, d.current, d.pct
+    );
+}
+
+/// Замеры базовой линии: полный матч seed 1 и пакет/ядро при n = 24.
+fn measure_perf(
+    cfg: &Config,
+    gen: &GenConfig,
+) -> Result<fsim_analysis::budget::Baseline, Box<dyn std::error::Error>> {
+    let full_match_s = measure_full_match(cfg)?;
+    let threads = fsim_analysis::budget::available_threads(cfg.perf.batch_cores);
+    let spec = fsim_analysis::runner::BatchSpec {
+        n: 24,
+        ..Default::default()
+    };
+    let timing = fsim_analysis::budget::measure_batch(&spec, cfg, gen, &cfg.formations, threads)?;
+    Ok(fsim_analysis::budget::Baseline {
+        full_match_s,
+        batch_core_s: timing.per_core_s(),
+    })
+}
+
+/// Минимум из пяти полных матчей seed 1 после прогрева.
+fn measure_full_match(cfg: &Config) -> Result<f64, Box<dyn std::error::Error>> {
+    let style_a = cfg
+        .styles
+        .get("positional")
+        .ok_or("стиль `positional` не найден")?;
+    let style_b = cfg
+        .styles
+        .get("gegenpress")
+        .ok_or("стиль `gegenpress` не найден")?;
+    let a = TeamSetup::uniform(cfg, "4-3-3", style_a, cfg.sandbox.uniform_attr)?;
+    let b = TeamSetup::uniform(cfg, "4-3-3", style_b, cfg.sandbox.uniform_attr)?;
+    full_match_once(cfg, &a, &b)?;
+    let mut best = f64::INFINITY;
+    for _ in 0..5 {
+        best = best.min(full_match_once(cfg, &a, &b)?);
+    }
+    Ok(best)
+}
+
+fn full_match_once(
+    cfg: &Config,
+    a: &TeamSetup,
+    b: &TeamSetup,
+) -> Result<f64, Box<dyn std::error::Error>> {
+    let mut m = LiveMatch::with_context(
+        1,
+        cfg,
+        [a.clone(), b.clone()],
+        cfg.context.default,
+        NoopSink,
+    );
+    let start = std::time::Instant::now();
+    m.run_full();
+    Ok(start.elapsed().as_secs_f64())
 }

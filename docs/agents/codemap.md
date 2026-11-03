@@ -23,6 +23,9 @@ Engine crate `crates/fsim-core/src`:
 - `value.rs` xT grid, `pitch_control.rs`, `skills.rs` composites, `metrics.rs` detectors, `world.rs` SoA state, `rng.rs` streams, `sink.rs` frame sink.
 
 Other crates: `fsim-wasm` (Engine for the viewer, frame layout in `info.rs`), `fsim-cli` (`match`, `shape`, `determinism`, `gen-squads`), `fsim-gen` (squad generator).
+- `fsim batch --check-budget`: лучший из двух пакетов, проекция на `batch_cores` против `perf.batch_budget_min` (`fsim-analysis/src/budget.rs`).
+- `fsim perf [--update]`: базовая линия `data/perf/baseline.json` и проверка регрессии полного матча и пакета.
+- `wasm-budget`: рецепт `just wasm-budget` + `scripts/wasm-budget.mjs` — p99 и среднее время кадра WASM-движка.
 
 Tests: `crates/fsim-core/tests/*.rs` (positioning, defense, live_match, models, physics, determinism, alloc, config). Viewer tests: `viewer/src/*.test.ts`.
 

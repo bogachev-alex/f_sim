@@ -1,7 +1,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 # Все проверки этапа.
-check: fmt-check clippy test gen-types wasm-determinism budget viewer-check plugin-test reqs
+check: fmt-check clippy test gen-types wasm-determinism wasm-budget budget viewer-check plugin-test reqs
 
 fmt:
     cargo fmt --all
@@ -27,12 +27,21 @@ wasm-determinism seed="42" ticks="2000" scenario="possession_flips": wasm-check
     echo '{"type":"commonjs"}' > target/wasm-pkg/package.json
     node scripts/wasm-determinism.mjs target/wasm-pkg {{seed}} {{ticks}} "$(cargo run -q --release -p fsim-cli -- determinism --seed {{seed}} --ticks {{ticks}})" {{scenario}} "$(cargo run -q --release -p fsim-cli -- determinism --seed {{seed}} --ticks {{ticks}} --scenario {{scenario}})" "$(cargo run -q --release -p fsim-cli -- determinism --seed {{seed}} --ticks {{ticks}} --game)" "$(cargo run -q --release -p fsim-cli -- determinism --full --seed 1)" "$(cargo run -q --release -p fsim-cli -- determinism --full --seed 7 --home 0 --rain 0.6)" "$(cargo run -q --release -p fsim-cli -- determinism --full --seed 3 --home 1 --rain 0.2 --coach --style-a direct_long_ball --style-b positional)"
 
+# Бюджет скорости WASM-движка: кадры при `browser_speedup`, p99 и среднее.
+wasm-budget: wasm-check
+    rm -rf target/wasm-pkg
+    wasm-bindgen --target nodejs --out-dir target/wasm-pkg target/wasm32-unknown-unknown/release/fsim_wasm.wasm
+    echo '{"type":"commonjs"}' > target/wasm-pkg/package.json
+    node scripts/wasm-budget.mjs target/wasm-pkg config
+
 # Бюджет времени полного матча: три прогона, берётся минимум, выход при превышении.
 budget:
     cargo build -q --release -p fsim-cli
     target/release/fsim match --check-budget --seed 1
     target/release/fsim match --check-budget --seed 2 --coach --style-a direct_long_ball
     target/release/fsim match --check-budget --seed 3 --home A --rain 0.5 --pitch-quality 0.3
+    target/release/fsim batch --check-budget
+    target/release/fsim perf
 
 bench:
     cargo bench -p fsim-core

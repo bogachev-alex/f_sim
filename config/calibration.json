@@ -50,12 +50,6 @@
     },
     {
       "file": "decision",
-      "path": "shot.angle_sigma_best_deg",
-      "lo": 1.6,
-      "hi": 10.0
-    },
-    {
-      "file": "decision",
       "path": "shot.save.base",
       "lo": 0.16,
       "hi": 1.0

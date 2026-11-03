@@ -4,6 +4,11 @@
 pub const MAX_ROWS: usize = 10;
 pub const MAX_COLS: usize = 20;
 
+/// Верхняя граница стоимости, с: нефинитные и огромные значения (якорь удалённого игрока
+/// за полем, переполнение `f32` во времени прибытия) приводятся к ней. Равна `PARKED_COST_S`;
+/// без неё потенциалы алгоритма становятся NaN и он не завершается.
+pub const COST_CAP: f32 = 1.0e6;
+
 /// Матрица `n × m` стоимостей, заполняется строка за строкой.
 pub struct CostMatrix {
     pub n: usize,
@@ -26,7 +31,11 @@ impl CostMatrix {
 
     #[inline]
     pub fn set(&mut self, row: usize, col: usize, v: f32) {
-        self.cost[row][col] = v;
+        self.cost[row][col] = if v.is_finite() {
+            v.min(COST_CAP)
+        } else {
+            COST_CAP
+        };
     }
 
     #[inline]
@@ -48,7 +57,8 @@ pub fn solve(c: &CostMatrix, out: &mut [usize; MAX_ROWS]) {
         let mut j0 = 0usize;
         let mut minv = [f64::INFINITY; MAX_COLS + 1];
         let mut used = [false; MAX_COLS + 1];
-        loop {
+        // Не больше `m + 1` шагов: каждый шаг занимает новый столбец.
+        for _ in 0..=m {
             used[j0] = true;
             let i0 = p[j0];
             let mut delta = f64::INFINITY;
@@ -79,7 +89,8 @@ pub fn solve(c: &CostMatrix, out: &mut [usize; MAX_ROWS]) {
                 break;
             }
         }
-        loop {
+        // Путь чередования не длиннее `m + 1` рёбер.
+        for _ in 0..=m {
             let j1 = way[j0];
             p[j0] = p[j1];
             j0 = j1;

@@ -125,6 +125,37 @@ enum Cmd {
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
+    /// Пакет полных матчей: агрегаты §1 `docs/07-validation.md` против целей.
+    Batch {
+        #[arg(long, default_value_t = 200)]
+        n: usize,
+        /// Число потоков; по умолчанию — доступные ядра.
+        #[arg(long)]
+        threads: Option<usize>,
+        /// Посев первого матча; матч i играет на `seed + i`.
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        #[arg(long, default_value = "positional")]
+        style_a: String,
+        #[arg(long, default_value = "gegenpress")]
+        style_b: String,
+        #[arg(long, default_value = "4-3-3")]
+        formation_a: String,
+        #[arg(long, default_value = "4-3-3")]
+        formation_b: String,
+        /// Общее качество составов 0–1; по умолчанию из `generator.json`.
+        #[arg(long)]
+        quality: Option<f32>,
+        #[arg(long, default_value = "alternate", value_parser = ["none", "alternate", "A", "B"])]
+        home: String,
+        #[arg(long)]
+        coach: bool,
+        /// Записать записи матчей, агрегаты и статусы в JSON.
+        #[arg(long)]
+        json: Option<PathBuf>,
+        #[arg(long, default_value = "config")]
+        dir: PathBuf,
+    },
     /// Сгенерировать пару одинаковых составов (A и B) в `data/squads/`.
     GenSquads {
         #[arg(long, default_value_t = 1)]
@@ -571,6 +602,123 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     dyn_state.morale[k],
                     dyn_state.mean_confidence(k)
                 );
+            }
+        }
+        Cmd::Batch {
+            n,
+            threads,
+            seed,
+            style_a,
+            style_b,
+            formation_a,
+            formation_b,
+            quality,
+            home,
+            coach,
+            json,
+            dir,
+        } => {
+            let cfg = Config::load_dir(&dir)?;
+            let gen = GenConfig::from_json(&std::fs::read_to_string(dir.join("generator.json"))?)?;
+            let home = match home.as_str() {
+                "none" => fsim_analysis::runner::HomeMode::None,
+                "alternate" => fsim_analysis::runner::HomeMode::Alternate,
+                "A" => fsim_analysis::runner::HomeMode::A,
+                _ => fsim_analysis::runner::HomeMode::B,
+            };
+            let threads = threads.unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(|v| v.get())
+                    .unwrap_or(1)
+            });
+            let spec = fsim_analysis::runner::BatchSpec {
+                n,
+                seed0: seed,
+                style_a,
+                style_b,
+                formation_a,
+                formation_b,
+                quality,
+                home,
+                coach,
+            };
+            let targets = fsim_analysis::targets::Targets::embedded()?;
+            let start = std::time::Instant::now();
+            let records =
+                fsim_analysis::runner::run_batch(&spec, &cfg, &gen, &cfg.formations, threads)?;
+            let elapsed = start.elapsed().as_secs_f64();
+            let per_s = if elapsed > 0.0 {
+                records.len() as f64 / elapsed
+            } else {
+                0.0
+            };
+            println!(
+                "пакет: {} матчей за {:.2} с ({per_s:.1} матчей/с, потоков {threads})",
+                records.len(),
+                elapsed
+            );
+            println!(
+                "{:<30} {:>14} {:>10} {:>10} {:>8}",
+                "метрика", "цель", "факт", "95% CI", "статус"
+            );
+            let mut rows = Vec::new();
+            let mut deviations = 0usize;
+            for t in &targets.aggregates {
+                let est = fsim_analysis::aggregate::estimate(&t.id, &records);
+                match est {
+                    Some(e) => {
+                        let st = fsim_analysis::targets::status(t.lo, t.hi, e.value);
+                        if st != fsim_analysis::targets::Status::Ok {
+                            deviations += 1;
+                        }
+                        println!(
+                            "{:<30} {:>14} {:>10.3} {:>10.3} {:>8}",
+                            t.label,
+                            format!("{:.2}–{:.2}", t.lo, t.hi),
+                            e.value,
+                            e.ci,
+                            st.label()
+                        );
+                        rows.push(serde_json::json!({
+                            "id": t.id, "label": t.label, "lo": t.lo, "hi": t.hi,
+                            "fact": e.value, "ci": e.ci, "status": st,
+                        }));
+                    }
+                    None => println!(
+                        "{:<30} {:>14} {:>10} {:>10} {:>8}",
+                        t.label,
+                        format!("{:.2}–{:.2}", t.lo, t.hi),
+                        "—",
+                        "—",
+                        "н/д"
+                    ),
+                }
+            }
+            println!(
+                "отклонений от целей: {deviations} из {}",
+                targets.aggregates.len()
+            );
+            println!(
+                "не измерено: Фаворит не выигрывает — нужны неравные по качеству составы (вне m7-003)"
+            );
+            if let Some(path) = json {
+                let payload = serde_json::json!({
+                    "spec": {
+                        "n": spec.n, "seed0": spec.seed0, "style_a": spec.style_a,
+                        "style_b": spec.style_b, "formation_a": spec.formation_a,
+                        "formation_b": spec.formation_b, "quality": spec.quality,
+                        "home": format!("{:?}", spec.home), "coach": spec.coach,
+                    },
+                    "elapsed_s": elapsed,
+                    "records": records,
+                    "aggregates": rows,
+                    "not_measured": [{
+                        "id": "favourite_not_win",
+                        "reason": "нужны неравные по качеству составы (вне m7-003)",
+                    }],
+                    "deviations": deviations,
+                });
+                std::fs::write(path, serde_json::to_string_pretty(&payload)?)?;
             }
         }
         Cmd::GenSquads {

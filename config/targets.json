@@ -1,0 +1,82 @@
+{
+  "aggregates": [
+    {
+      "id": "goals_per_match",
+      "label": "Голы за матч (сумма)",
+      "lo": 2.5,
+      "hi": 3.0
+    },
+    {
+      "id": "draw_share",
+      "label": "Ничьи",
+      "lo": 0.22,
+      "hi": 0.28
+    },
+    {
+      "id": "home_win_share",
+      "label": "Победы хозяев",
+      "lo": 0.42,
+      "hi": 0.47
+    },
+    {
+      "id": "shots_per_team",
+      "label": "Удары на команду",
+      "lo": 11.0,
+      "hi": 14.0
+    },
+    {
+      "id": "shots_on_target_share",
+      "label": "Удары в створ",
+      "lo": 0.3,
+      "hi": 0.38
+    },
+    {
+      "id": "xg_per_shot",
+      "label": "xG за удар",
+      "lo": 0.09,
+      "hi": 0.12
+    },
+    {
+      "id": "passes_per_team",
+      "label": "Передачи на команду",
+      "lo": 380.0,
+      "hi": 580.0
+    },
+    {
+      "id": "pass_accuracy",
+      "label": "Точность передач",
+      "lo": 0.75,
+      "hi": 0.88
+    },
+    {
+      "id": "set_piece_goal_share",
+      "label": "Голы со стандартов",
+      "lo": 0.2,
+      "hi": 0.28
+    },
+    {
+      "id": "fouls_per_match",
+      "label": "Фолы за матч",
+      "lo": 20.0,
+      "hi": 26.0
+    },
+    {
+      "id": "yellows_per_match",
+      "label": "Жёлтые за матч",
+      "lo": 3.0,
+      "hi": 4.5
+    },
+    {
+      "id": "offsides_per_match",
+      "label": "Офсайды за матч",
+      "lo": 2.0,
+      "hi": 5.0
+    },
+    {
+      "id": "corners_per_match",
+      "label": "Угловые за матч",
+      "lo": 9.0,
+      "hi": 11.0
+    }
+  ]
+}

@@ -211,6 +211,9 @@ enum Cmd {
         /// Число потоков; по умолчанию — доступные ядра.
         #[arg(long)]
         threads: Option<usize>,
+        /// Стиль обеих команд (зеркальный матч: без разницы стилей в оценке эффекта).
+        #[arg(long, default_value = "balanced")]
+        style: String,
         #[arg(long, default_value_t = 1)]
         seed: u64,
         /// HTML-страница `--all`; по умолчанию `data/reports/sensitivity.html`.
@@ -893,6 +896,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             high,
             n,
             threads,
+            style,
             seed,
             out,
             dir,
@@ -908,6 +912,8 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             let base = fsim_analysis::runner::BatchSpec {
                 n: n.unwrap_or(if all { 100 } else { 300 }),
                 seed0: seed,
+                style_a: style.clone(),
+                style_b: style,
                 ..fsim_analysis::runner::BatchSpec::default()
             };
             let ctx = fsim_analysis::sensitivity::run::RunCtx {

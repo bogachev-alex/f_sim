@@ -37,6 +37,8 @@ pub struct Tweak {
     pub cohesion: Option<f32>,
     /// Знакомство A с тактикой.
     pub familiarity: Option<f32>,
+    /// Заполненность трибун 0–1 для контекста матча.
+    pub crowd: Option<f32>,
 }
 
 impl Tweak {
@@ -63,6 +65,9 @@ impl Tweak {
     pub fn apply_context(&self, ctx: &mut MatchContext) {
         if let Some(v) = self.rain {
             ctx.rain = v;
+        }
+        if let Some(v) = self.crowd {
+            ctx.crowd_fill = v;
         }
     }
 }

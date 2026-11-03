@@ -17,6 +17,10 @@ pub struct RunCtx<'a> {
     pub threads: usize,
 }
 
+/// Заполненность трибун в плече «дома»: без публики домашний фактор движка равен нулю
+/// (мораль и уверенность растут пропорционально `crowd_fill`), а в `context.json` она 0.
+const HOME_CROWD_FILL: f32 = 0.7;
+
 /// Порог значения `home`: не меньше — A дома, иначе без домашней стороны.
 const HOME_AT: f64 = 0.5;
 
@@ -68,11 +72,10 @@ fn arm(base: &BatchSpec, factor: &Factor, value: f64) -> BatchSpec {
     s.tweak = Tweak::default();
     match factor {
         Factor::Home => {
-            s.home = if value >= HOME_AT {
-                HomeMode::A
-            } else {
-                HomeMode::None
-            };
+            if value >= HOME_AT {
+                s.home = HomeMode::A;
+                s.tweak.crowd = Some(HOME_CROWD_FILL);
+            }
         }
         Factor::Rain => s.tweak.rain = Some(value as f32),
         Factor::Fatigue => {

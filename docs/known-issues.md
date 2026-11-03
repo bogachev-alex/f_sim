@@ -3,6 +3,7 @@
 Maintained by Claude. Each item says where it came from and when to resolve it. Calibration items belong to M8 (`docs/07-validation.md`): do not tune them inside feature tasks.
 
 ## Calibration gaps (M8)
+- `fsim batch --n 100` (m7-003, generated equal squads): 13 of 13 aggregates outside targets: goals 42/match, draws 0%, shots 70/team, passes 593/team, pass accuracy 41%, fouls 52, offsides 24, corners 13.6, yellows 3.0, set-piece goal share 14%. Throughput 14.7 matches/s on 8 threads (10,000 matches about 11 min, budget 15). 'Favourite does not win' needs unequal squads, not yet measured.
 - Physics (m7-001 telemetry, seed 1): outfield players cover 15.5-16.4 km per match (real 9.5-12 km), top speed 8.2 m/s.
 - Goals: about 27-31 per 90-min match (seeds 1-3), target about 2.7. Shots 45-88 per team (target about 12), xG per shot about 0.22 (target about 0.10). Since M4.
 - Pass accuracy 43-51% (target 75-88%). Since M4; likely the main driver of the shot and goal inflation (constant turnovers high up the pitch).

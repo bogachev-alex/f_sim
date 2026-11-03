@@ -3,6 +3,7 @@
 Maintained by Claude. Each item says where it came from and when to resolve it. Calibration items belong to M8 (`docs/07-validation.md`): do not tune them inside feature tasks.
 
 ## Calibration gaps (M8)
+- Physics (m7-001 telemetry, seed 1): outfield players cover 15.5-16.4 km per match (real 9.5-12 km), top speed 8.2 m/s.
 - Goals: about 27-31 per 90-min match (seeds 1-3), target about 2.7. Shots 45-88 per team (target about 12), xG per shot about 0.22 (target about 0.10). Since M4.
 - Pass accuracy 43-51% (target 75-88%). Since M4; likely the main driver of the shot and goal inflation (constant turnovers high up the pitch).
 - Fouls 23-37 per team per match (real about 11); reds in 2 of 3 seeds (real about 0.1 per match). From m6-005, driven by duel volume.

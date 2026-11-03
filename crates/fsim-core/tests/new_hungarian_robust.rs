@@ -70,9 +70,9 @@ fn all_rows_forced_onto_capped_columns_still_terminates() {
 fn finite_costs_are_unchanged() {
     let mut c = CostMatrix::new(2, 3);
     let v = [[4.0, 1.0, 3.0], [2.0, 0.0, 5.0]];
-    for i in 0..2 {
-        for j in 0..3 {
-            c.set(i, j, v[i][j]);
+    for (i, row) in v.iter().enumerate() {
+        for (j, &x) in row.iter().enumerate() {
+            c.set(i, j, x);
         }
     }
     assert_eq!(c.get(1, 2), 5.0);

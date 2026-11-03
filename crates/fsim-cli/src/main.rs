@@ -657,68 +657,91 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 records.len(),
                 elapsed
             );
+            let v = fsim_analysis::validation::validate(&records, &targets);
             println!(
                 "{:<30} {:>14} {:>10} {:>10} {:>8}",
                 "метрика", "цель", "факт", "95% CI", "статус"
             );
-            let mut rows = Vec::new();
-            let mut deviations = 0usize;
-            for t in &targets.aggregates {
-                let est = fsim_analysis::aggregate::estimate(&t.id, &records);
-                match est {
-                    Some(e) => {
-                        let st = fsim_analysis::targets::status(t.lo, t.hi, e.value);
-                        if st != fsim_analysis::targets::Status::Ok {
-                            deviations += 1;
-                        }
-                        println!(
-                            "{:<30} {:>14} {:>10.3} {:>10.3} {:>8}",
-                            t.label,
-                            format!("{:.2}–{:.2}", t.lo, t.hi),
-                            e.value,
-                            e.ci,
-                            st.label()
-                        );
-                        rows.push(serde_json::json!({
-                            "id": t.id, "label": t.label, "lo": t.lo, "hi": t.hi,
-                            "fact": e.value, "ci": e.ci, "status": st,
-                        }));
-                    }
-                    None => println!(
+            for a in &v.aggregates {
+                match (a.value, a.ci, a.status) {
+                    (Some(value), Some(ci), Some(st)) => println!(
+                        "{:<30} {:>14} {:>10.3} {:>10.3} {:>8}",
+                        a.label,
+                        format!("{:.2}–{:.2}", a.lo, a.hi),
+                        value,
+                        ci,
+                        st.label()
+                    ),
+                    _ => println!(
                         "{:<30} {:>14} {:>10} {:>10} {:>8}",
-                        t.label,
-                        format!("{:.2}–{:.2}", t.lo, t.hi),
+                        a.label,
+                        format!("{:.2}–{:.2}", a.lo, a.hi),
                         "—",
                         "—",
                         "н/д"
                     ),
                 }
             }
+            println!("\nраспределения");
+            println!("{:<24} {:>8} {:>8} {:>8}", "id", "KS", "W1", "статус");
+            for d in &v.distributions {
+                println!(
+                    "{:<24} {:>8.3} {:>8.3} {:>8}",
+                    d.id,
+                    d.ks,
+                    d.w1,
+                    d.status.label()
+                );
+            }
+            println!("\nдиапазоны");
+            println!("{:<28} {:>10} {:>14} {:>8}", "id", "факт", "цель", "статус");
+            for r in &v.ranges {
+                let fact = r.value.map_or("—".to_string(), |x| format!("{x:.3}"));
+                let st = r.status.map_or("н/д", |s| s.label());
+                println!(
+                    "{:<28} {:>10} {:>14} {:>8}",
+                    r.id,
+                    fact,
+                    format!("{:.2}–{:.2}", r.lo, r.hi),
+                    st
+                );
+            }
+            println!("\nфизика по позициям");
             println!(
-                "отклонений от целей: {deviations} из {}",
-                targets.aggregates.len()
+                "{:<12} {:>12} {:>10} {:>12}",
+                "группа", "дистанция,км", "спринты", "макс.,м/с"
             );
+            for p in &v.physics {
+                println!(
+                    "{:<12} {:>12.2} {:>10.1} {:>12.2}",
+                    p.group, p.dist_km, p.sprints, p.max_speed_ms
+                );
+            }
+            println!("\nпорядки");
+            for o in &v.orderings {
+                println!("{:<42} {:>6}", o.label, if o.ok { "ok" } else { "нет" });
+            }
+            println!("\nпатологии");
+            for p in &v.pathologies {
+                let mark = if p.status == fsim_analysis::validation::PathStatus::Red {
+                    "!"
+                } else {
+                    " "
+                };
+                println!(
+                    "{mark} {:<32} {:>8.3} {:>8.3} {:>6}",
+                    p.label,
+                    p.value,
+                    p.max,
+                    p.status.label()
+                );
+            }
             println!(
-                "не измерено: Фаворит не выигрывает — нужны неравные по качеству составы (вне m7-003)"
+                "не измерено: Фаворит не выигрывает — нужны неравные по качеству составы (вне m7-004)"
             );
+            println!("\nотклонений: {}", v.deviations.len());
             if let Some(path) = json {
-                let payload = serde_json::json!({
-                    "spec": {
-                        "n": spec.n, "seed0": spec.seed0, "style_a": spec.style_a,
-                        "style_b": spec.style_b, "formation_a": spec.formation_a,
-                        "formation_b": spec.formation_b, "quality": spec.quality,
-                        "home": format!("{:?}", spec.home), "coach": spec.coach,
-                    },
-                    "elapsed_s": elapsed,
-                    "records": records,
-                    "aggregates": rows,
-                    "not_measured": [{
-                        "id": "favourite_not_win",
-                        "reason": "нужны неравные по качеству составы (вне m7-003)",
-                    }],
-                    "deviations": deviations,
-                });
-                std::fs::write(path, serde_json::to_string_pretty(&payload)?)?;
+                std::fs::write(path, serde_json::to_string_pretty(&v)?)?;
             }
         }
         Cmd::GenSquads {

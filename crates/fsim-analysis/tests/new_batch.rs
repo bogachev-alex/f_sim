@@ -33,6 +33,7 @@ fn base(seed: u64) -> MatchRecord {
         offsides: [0; 2],
         corners: [0; 2],
         home: None,
+        pos: [0; 22],
         telemetry: Telemetry::new(),
     }
 }

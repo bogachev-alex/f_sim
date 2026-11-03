@@ -1,14 +1,27 @@
-//! Цели §1 `docs/07-validation.md` и сравнение с фактом (`REQ-M7-003`).
+//! Цели `docs/07-validation.md` §1, §2, §9 и сравнение с фактом (`REQ-M7-003`, `REQ-M7-004`).
 
 use serde::{Deserialize, Serialize};
 
+mod check;
+
 const EMBEDDED: &str = include_str!("../../../config/targets.json");
 
-/// Файл целей: только список агрегатов.
+/// Файл целей: агрегаты §1, распределения §2, диапазоны, порядки и пороги патологий §9.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Targets {
+    /// Справка о статусе чисел: порядок величины, уточняется по FBref/Metrica.
+    #[serde(default)]
+    pub note: String,
     pub aggregates: Vec<Target>,
+    #[serde(default)]
+    pub distributions: Vec<DistTarget>,
+    #[serde(default)]
+    pub ranges: Vec<RangeTarget>,
+    #[serde(default)]
+    pub orderings: Vec<OrderTarget>,
+    #[serde(default)]
+    pub pathologies: Vec<PathTarget>,
 }
 
 /// Цель одного агрегата.
@@ -19,6 +32,44 @@ pub struct Target {
     pub label: String,
     pub lo: f64,
     pub hi: f64,
+}
+
+/// Цель распределения: эталонные доли и порог KS.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DistTarget {
+    pub id: String,
+    pub label: String,
+    pub bins: Vec<String>,
+    pub reference: Vec<f64>,
+    pub max_ks: f64,
+}
+
+/// Цель скалярного диапазона.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RangeTarget {
+    pub id: String,
+    pub label: String,
+    pub lo: f64,
+    pub hi: f64,
+}
+
+/// Булев порядок (например, CM дальше CB).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrderTarget {
+    pub id: String,
+    pub label: String,
+}
+
+/// Порог патологии: красный при значении выше `max`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PathTarget {
+    pub id: String,
+    pub label: String,
+    pub max: f64,
 }
 
 /// Положение факта относительно цели.
@@ -52,26 +103,10 @@ pub fn status(lo: f64, hi: f64, fact: f64) -> Status {
 }
 
 impl Targets {
-    /// Разбор и проверка: `lo < hi`, идентификаторы уникальны и непусты.
+    /// Разбор и проверка: диапазоны, уникальность id, доли эталонов и пороги.
     pub fn from_json(json: &str) -> Result<Self, String> {
         let t: Targets = serde_json::from_str(json).map_err(|e| format!("targets.json: {e}"))?;
-        if t.aggregates.is_empty() {
-            return Err("targets.json: пустой список агрегатов".into());
-        }
-        for (i, a) in t.aggregates.iter().enumerate() {
-            if a.id.is_empty() {
-                return Err(format!("targets.json: пустой id в записи {i}"));
-            }
-            if a.lo >= a.hi || a.lo.is_nan() || a.hi.is_nan() {
-                return Err(format!(
-                    "targets.json: `{}`: lo = {}, hi = {}, нужно lo < hi",
-                    a.id, a.lo, a.hi
-                ));
-            }
-            if t.aggregates[..i].iter().any(|b| b.id == a.id) {
-                return Err(format!("targets.json: повтор id `{}`", a.id));
-            }
-        }
+        check::validate(&t)?;
         Ok(t)
     }
 

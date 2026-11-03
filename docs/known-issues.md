@@ -3,6 +3,7 @@
 Maintained by Claude. Each item says where it came from and when to resolve it. Calibration items belong to M8 (`docs/07-validation.md`): do not tune them inside feature tasks.
 
 ## Calibration gaps (M8)
+- `fsim batch` validation sections (m7-004, 40-100 matches): distributions far off for total goals (KS 0.87), shot xG (0.47), passes per possession (0.50), shot distance (0.25); goals by period and pass length close. Physics: field players 16 km, 180 sprints (target 15-60), full-backs 17.2 km and 281 sprints; CB 12.8 km is the lowest and CM > CB, so ordering holds. 1:0/1:1 are not the modal scorelines. Pathologies red: swarm 4.7 (max 3.5), stuck ball up to 41 s (max 8 s, real bug-like), empty central box 76% (max 25%), goals without shot 3.3% (max 2%). Shots in the box 94.5% (target 80-85%), six-yard share 8.4%.
 - `fsim batch --n 100` (m7-003, generated equal squads): 13 of 13 aggregates outside targets: goals 42/match, draws 0%, shots 70/team, passes 593/team, pass accuracy 41%, fouls 52, offsides 24, corners 13.6, yellows 3.0, set-piece goal share 14%. Throughput 14.7 matches/s on 8 threads (10,000 matches about 11 min, budget 15). 'Favourite does not win' needs unequal squads, not yet measured.
 - Physics (m7-001 telemetry, seed 1): outfield players cover 15.5-16.4 km per match (real 9.5-12 km), top speed 8.2 m/s.
 - Goals: about 27-31 per 90-min match (seeds 1-3), target about 2.7. Shots 45-88 per team (target about 12), xG per shot about 0.22 (target about 0.10). Since M4.

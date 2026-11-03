@@ -305,6 +305,10 @@ impl<S: FrameSink> LiveMatch<S> {
                 .max_stuck_s
                 .max(self.stuck_ticks as f32 / self.hz as f32);
         } else {
+            if self.stuck_ticks > 0 {
+                let s = self.stuck_ticks as f32 / self.hz as f32;
+                self.telemetry.pathology.on_stuck_end(s);
+            }
             self.stuck_ticks = 0;
         }
     }
@@ -314,6 +318,9 @@ impl<S: FrameSink> LiveMatch<S> {
         let (a, b, len) = self.pingpong;
         let pair_continues =
             (a as usize == to && b as usize == from) || (a as usize == from && b as usize == to);
+        if !pair_continues && len > 0 {
+            self.telemetry.pathology.on_pingpong_end(len);
+        }
         self.pingpong = if pair_continues {
             (from as u8, to as u8, len + 1)
         } else {

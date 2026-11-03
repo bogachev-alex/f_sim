@@ -176,6 +176,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.update_dead();
 
         let owner_team = self.possession_team();
+        self.telemetry.pathology.on_possession(owner_team);
         let rng = self.rng.get(Stream::Dynamics);
         self.play
             .update_phase(&mut self.world, owner_team, rng, false);
@@ -237,6 +238,9 @@ impl<S: FrameSink> LiveMatch<S> {
         };
         self.telemetry
             .on_live_tick(&self.world.players, live, self.dt, self.hz, owner);
+        self.telemetry
+            .pathology
+            .on_live_tick(&self.world, live, self.hz);
         if live && self.world.tick.is_multiple_of(self.hz) {
             let def = 1 - self.possession_team();
             let shape = crate::metrics::shape_metrics(
@@ -246,12 +250,40 @@ impl<S: FrameSink> LiveMatch<S> {
                 self.phys.pitch.length_m * 0.5,
             );
             self.telemetry.on_shape(def, &shape);
+            self.telemetry
+                .pathology
+                .sample_depth(def, shape.depth, self.hz);
+            self.sample_pathology_seconds();
         }
         self.world.tick += 1;
         self.sync_ball_flags();
         self.sink.frame(self.world.tick, &self.world);
         self.update_clock();
         self.coach_tick();
+    }
+
+    /// Секундные отсчёты патологий: рой, пустая штрафная, вратарь у ворот.
+    fn sample_pathology_seconds(&mut self) {
+        let len = self.phys.pitch.length_m;
+        self.telemetry.pathology.sample_swarm(&self.world);
+        for k in 0..2 {
+            let taker = matches!(
+                self.state,
+                BallState::Dead { team, taker, .. } if team as usize == k && taker == 0
+            );
+            self.telemetry
+                .pathology
+                .sample_keeper(&self.world, k, len, taker);
+        }
+        let attacking = match self.state {
+            BallState::Carried { team, .. } | BallState::Flight { team, .. } => Some(team as usize),
+            _ => None,
+        };
+        if let Some(att) = attacking {
+            self.telemetry
+                .pathology
+                .sample_empty_box(&self.world, att, len);
+        }
     }
 
     /// Состояние мяча для кадра визуализатора.

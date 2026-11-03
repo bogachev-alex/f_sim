@@ -25,9 +25,23 @@ impl<S: FrameSink> LiveMatch<S> {
         }
         match self.clock.phase {
             Phase::FirstHalf => self.halftime(),
-            Phase::SecondHalf => self.clock.phase = Phase::Finished,
+            Phase::SecondHalf => {
+                self.clock.phase = Phase::Finished;
+                self.finalize_telemetry();
+            }
             Phase::HalfTime | Phase::Finished => {}
         }
+    }
+
+    /// Закрывает текущие эпизоды патологий и копирует максимумы детекторов.
+    pub(super) fn finalize_telemetry(&mut self) {
+        let stuck = self.stuck_ticks as f32 / self.hz.max(1) as f32;
+        let ping = self.pingpong.2;
+        let max_stuck = self.stats.max_stuck_s;
+        let max_ping = self.stats.max_pingpong;
+        self.telemetry
+            .pathology
+            .on_match_end(stuck, ping, max_stuck, max_ping);
     }
 
     /// Перерыв: восстановление, расстановка и розыгрыш второй тайм другой командой.

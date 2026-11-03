@@ -1,5 +1,6 @@
 //! Начальное состояние телеметрии (`REQ-M7-001`).
 
+use super::PathologyTelemetry;
 use super::{
     Telemetry, GOAL_BUCKET_COUNT, PASS_LEN_BINS, POSS_PASS_BINS, SHAPE_FIELDS, SHOT_DIST_BINS,
     SHOT_XG_BINS, SHOT_ZONE_COUNT,
@@ -26,6 +27,7 @@ impl Telemetry {
             live_ticks: 0,
             shape_samples: [0; 2],
             shape_sum: [[0.0; SHAPE_FIELDS]; 2],
+            pathology: PathologyTelemetry::new(),
             half_start_tick: 0,
             sprint_run: [0; PLAYERS],
             sprint_counted: [false; PLAYERS],

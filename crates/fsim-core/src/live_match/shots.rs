@@ -235,6 +235,8 @@ impl<S: FrameSink> LiveMatch<S> {
         }
         self.stats.xg[k] += c.p;
         let dist_goal = from.distance(Vec2::new(goal_x, 0.0));
+        self.telemetry
+            .on_shot(k, from, dist_goal, c.p, self.phys.pitch.length_m);
         self.log(|| {
             format!(
                 "УДАР команда {} игрок {} xG {:.2} дистанция {:.1} м давление {:.2}",

@@ -237,6 +237,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.offside_exempt = false;
         self.lockout[n] = self.secs_to_ticks(self.dec.control.lockout_s);
         self.stats.passes[k] += 1;
+        self.telemetry.on_pass(k, from, to);
         self.log(|| {
             format!(
                 "пас {:?} команда {} слот {} -> {} p={:.2}",

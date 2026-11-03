@@ -88,6 +88,7 @@ impl<S: FrameSink> LiveMatch<S> {
         self.carry_since = self.world.tick;
         self.dribble_target = self.pos(n);
         self.stats.possessions[team] += 1;
+        self.telemetry.on_acquire(team);
         if slot == 0 {
             self.stats.keeper_claims[team] += 1;
             if let Some(c) = self.keeper_cross[team] {
@@ -228,6 +229,23 @@ impl<S: FrameSink> LiveMatch<S> {
                 CONTROL_REACT_S,
                 CONTROL_SOFTNESS_S,
             );
+        }
+        let live = !matches!(self.state, BallState::Dead { .. });
+        let owner = match self.state {
+            BallState::Carried { team, .. } | BallState::Flight { team, .. } => Some(team as usize),
+            _ => None,
+        };
+        self.telemetry
+            .on_live_tick(&self.world.players, live, self.dt, self.hz, owner);
+        if live && self.world.tick.is_multiple_of(self.hz) {
+            let def = 1 - self.possession_team();
+            let shape = crate::metrics::shape_metrics(
+                &self.world,
+                &self.play.teams[def],
+                def,
+                self.phys.pitch.length_m * 0.5,
+            );
+            self.telemetry.on_shape(def, &shape);
         }
         self.world.tick += 1;
         self.sync_ball_flags();

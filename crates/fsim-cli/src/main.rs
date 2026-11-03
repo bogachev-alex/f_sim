@@ -452,6 +452,21 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                     s.penalty_missed[k]
                 );
             }
+            let tel = *m.telemetry();
+            let slots = fsim_core::team_play::SLOTS;
+            for k in 0..2 {
+                let base = k * slots;
+                let (mut sum_m, mut max_ms) = (0.0f32, 0.0f32);
+                for i in 1..slots {
+                    sum_m += tel.dist_m[base + i];
+                    max_ms = max_ms.max(tel.max_speed_ms[base + i]);
+                }
+                let mean_km = sum_m / (slots - 1) as f32 / 1000.0;
+                println!(
+                    "телеметрия {}: голы по 15-мин {:?}, зоны ударов {:?}, средняя дистанция полевых {mean_km:.1} км, макс скорость {max_ms:.1} м/с",
+                    ["A", "B"][k], tel.goals_by_bucket[k], tel.shot_zone[k]
+                );
+            }
             println!(
                 "выходов мяча за линии {}, голов {}:{}",
                 s.out_of_play, s.goals[0], s.goals[1]

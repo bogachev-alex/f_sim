@@ -1,0 +1,45 @@
+{
+  "task": "m7-001",
+  "status": "done",
+  "summary": "Added Telemetry (fixed arrays, Copy, Serialize, merge) in telemetry.rs + telemetry/{buckets,init,merge}.rs, hooked at shots, goals, passes, possessions, live ticks and per-second shape samples, plus LiveMatch::telemetry(). CLI prints one `телеметрия` line per team. New tests cover bucket edges, stats consistency, physics sanity, determinism/merge and pre-change result hashes. No behavior/RNG change: all golden hashes unchanged; alloc test green; full verify passes; full match 0.347 s (<0.5).",
+  "commit": "21c9bbe",
+  "branch": "feat/m7-001",
+  "files": [
+    "crates/fsim-cli/src/main.rs",
+    "crates/fsim-core/src/lib.rs",
+    "crates/fsim-core/src/live_match.rs",
+    "crates/fsim-core/src/live_match/clock_flow.rs",
+    "crates/fsim-core/src/live_match/contact.rs",
+    "crates/fsim-core/src/live_match/restarts.rs",
+    "crates/fsim-core/src/live_match/setpiece_flow.rs",
+    "crates/fsim-core/src/live_match/shots.rs",
+    "crates/fsim-core/src/live_match/step.rs",
+    "crates/fsim-core/src/telemetry.rs",
+    "crates/fsim-core/src/telemetry/buckets.rs",
+    "crates/fsim-core/src/telemetry/init.rs",
+    "crates/fsim-core/src/telemetry/merge.rs",
+    "crates/fsim-core/tests/new_telemetry.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M7-001",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-core",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run --release -p fsim-cli -- match --seed 1 --check-budget",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

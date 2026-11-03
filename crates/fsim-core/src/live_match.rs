@@ -30,6 +30,7 @@ use crate::setpieces::{
 };
 use crate::sink::FrameSink;
 use crate::team_play::{MoveMods, TeamPlay, SLOTS};
+use crate::telemetry::Telemetry;
 use crate::value::Xt;
 use crate::world::{World, PLAYERS};
 use glam::{Vec2, Vec3};
@@ -274,6 +275,8 @@ pub struct LiveMatch<S: FrameSink> {
     /// Удар в полёте, пока мяч не остановил вратарь, игрок или он не покинул поле.
     pub shot: Option<ShotInfo>,
     pub stats: MatchStats,
+    /// Телеметрия распределений и физики (`REQ-M7-001`), фиксированное, без аллокаций.
+    pub telemetry: Telemetry,
     /// Последнее решение владельца мяча (для отладки и тестов).
     pub last_decision: Option<Decision>,
     /// Тик и команда последнего решения (для отладочного блока визуализатора).
@@ -460,6 +463,7 @@ impl<S: FrameSink> LiveMatch<S> {
             },
             shot: None,
             stats: MatchStats::default(),
+            telemetry: Telemetry::new(),
             last_decision: None,
             decision_tick: 0,
             decision_team: 0,
@@ -645,6 +649,11 @@ impl<S: FrameSink> LiveMatch<S> {
 
     pub fn control_grid(&self) -> &ControlGrid {
         &self.ctrl
+    }
+
+    /// Телеметрия распределений и физики (`REQ-M7-001`).
+    pub fn telemetry(&self) -> &Telemetry {
+        &self.telemetry
     }
 
     pub fn pressers(&self, team: usize) -> usize {

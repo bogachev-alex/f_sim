@@ -283,6 +283,7 @@ name = "fsim-analysis"
 version = "0.1.0"
 dependencies = [
  "fsim-core",
+ "fsim-gen",
  "rayon",
  "serde",
  "serde_json",
@@ -293,6 +294,7 @@ name = "fsim-cli"
 version = "0.1.0"
 dependencies = [
  "clap",
+ "fsim-analysis",
  "fsim-core",
  "fsim-gen",
  "serde_json",

@@ -39,10 +39,11 @@ while :; do
   code=$?
   cp "$log/run.$attempt.jsonl" "$log/run.jsonl"; cp "$log/run.$attempt.err" "$log/run.err"
   # Transient API failure: continue in the same clone, up to 3 attempts.
-  if [ "$code" -ne 0 ] && grep -qE "TRANSPORT|SERVER: Service is too busy" "$log/run.$attempt.err" && [ "$attempt" -lt 3 ]; then
+  # Also retry when the model stopped early: no handoff.json written.
+  if [ "$attempt" -lt 3 ] && { { [ "$code" -ne 0 ] && grep -qE "TRANSPORT|SERVER: Service is too busy" "$log/run.$attempt.err"; } || [ ! -f "$work/tasks/$id/handoff.json" ]; }; then
     attempt=$((attempt + 1))
     echo "transport error, retry $attempt"
-    printf '%s\n' "Execute task $id. A previous attempt was cut off by a network error. Run git status and git diff --stat to see what already exists, continue from there (do not redo finished work), read tasks/$id/brief.md only if needed, follow AGENTS.md. Finish with one handoff call." > "$log/prompt.txt"
+    printf '%s\n' "Execute task $id. A previous attempt was cut off (network error or an early stop). Run git status and git diff --stat to see what already exists, continue from there (do not redo finished work), read tasks/$id/brief.md only if needed, follow AGENTS.md. Finish with one handoff call." > "$log/prompt.txt"
     continue
   fi
   break

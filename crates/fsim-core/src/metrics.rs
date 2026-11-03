@@ -61,7 +61,7 @@ pub fn shape_metrics(world: &World, team: &TeamSetup, k: usize, half_len: f32) -
 
 /// Считает смены направления: пара отсчётов скорости, угол между которыми больше `min_angle`,
 /// при скорости выше `min_speed` в обоих. Это основа детектора дрожания.
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ReversalCounter {
     prev: [Vec2; PLAYERS],
     pub reversals: u32,
@@ -83,6 +83,23 @@ impl ReversalCounter {
         let p = &world.players;
         let cos_limit = libm::cosf(min_angle);
         for i in 0..PLAYERS {
+            let v = Vec2::new(p.vel_x[i], p.vel_y[i]);
+            let (a, b) = (self.prev[i].length(), v.length());
+            if a > min_speed && b > min_speed {
+                self.samples += 1;
+                if self.prev[i].dot(v) / (a * b) < cos_limit {
+                    self.reversals += 1;
+                }
+            }
+            self.prev[i] = v;
+        }
+    }
+
+    /// То же для 11 игроков одной команды: счётчики не смешивают команды.
+    pub fn sample_team(&mut self, world: &World, team: usize, min_speed: f32, min_angle: f32) {
+        let p = &world.players;
+        let cos_limit = libm::cosf(min_angle);
+        for i in team * SLOTS..(team + 1) * SLOTS {
             let v = Vec2::new(p.vel_x[i], p.vel_y[i]);
             let (a, b) = (self.prev[i].length(), v.length());
             if a > min_speed && b > min_speed {

@@ -453,6 +453,26 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 );
             }
             let tel = *m.telemetry();
+            let ratio = |a: u64, b: u64| if b == 0 { 0.0 } else { a as f32 / b as f32 };
+            let p = &tel.pathology;
+            for k in 0..2 {
+                println!(
+                    "патологии {}: дрожание {:.2}, рой {:.2}, макс пинг-понг {}, макс залипание {:.1} с, пустая штрафная {:.0}%, голов без удара {}, вратарь далеко {:.0}%, длинные пасы {:.0}%, растяжение 40 м {:.1} с",
+                    ["A", "B"][k],
+                    ratio(
+                        p.jitter_reversals[k] as u64,
+                        p.jitter_samples[k] as u64
+                    ),
+                    ratio(p.swarm_sum, p.swarm_samples as u64),
+                    p.max_pingpong,
+                    p.max_stuck_s,
+                    100.0 * ratio(p.empty_box_hits[k] as u64, p.empty_box_samples[k] as u64),
+                    p.goals_without_shot,
+                    100.0 * ratio(p.keeper_far_samples[k] as u64, p.keeper_samples[k] as u64),
+                    100.0 * ratio(p.long_pass_ok[k] as u64, p.long_pass_att[k] as u64),
+                    p.stretch_run_max_s[k][1]
+                );
+            }
             let slots = fsim_core::team_play::SLOTS;
             for k in 0..2 {
                 let base = k * slots;

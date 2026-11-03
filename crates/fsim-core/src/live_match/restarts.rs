@@ -24,6 +24,9 @@ impl<S: FrameSink> LiveMatch<S> {
                 // Гол в ворота `side`: забила команда, атакующая эти ворота.
                 let scorer = if side > 0.0 { 0 } else { 1 };
                 self.stats.goals[scorer] += 1;
+                if touch == scorer && !self.telemetry.possession_had_shot(scorer) {
+                    self.telemetry.pathology.goals_without_shot += 1;
+                }
                 let half = self.clock.half();
                 let minute = self
                     .telemetry

@@ -721,6 +721,7 @@ impl<S: FrameSink> LiveMatch<S> {
         if !self.is_finished() {
             self.clock.phase = Phase::Finished;
         }
+        self.finalize_telemetry();
     }
 
     // ---------- хэш ----------

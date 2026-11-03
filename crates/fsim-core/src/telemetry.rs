@@ -9,12 +9,14 @@ use glam::Vec2;
 mod buckets;
 mod init;
 mod merge;
+pub mod pathology;
 pub use buckets::{
     distance_bin, minute_bucket, pass_len_bin, shot_zone_of, xg_bin, GOAL_BUCKET_COUNT,
     GOAL_BUCKET_MINUTES, PASS_LEN_BINS, PASS_LEN_EDGES_M, POSS_PASS_BINS, SHAPE_FIELDS,
     SHOT_DIST_BINS, SHOT_DIST_BIN_M, SHOT_XG_BIN, SHOT_XG_BINS, SHOT_ZONE_COUNT, SPRINT_MIN_S,
     SPRINT_SPEED_MS,
 };
+pub use pathology::PathologyTelemetry;
 
 /// Телеметрия одного матча. `Copy` по построению: только массивы фиксированного размера.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
@@ -36,6 +38,8 @@ pub struct Telemetry {
     pub live_ticks: u32,
     pub shape_samples: [u32; 2],
     pub shape_sum: [[f32; SHAPE_FIELDS]; 2],
+    /// Сырые счётчики детекторов патологий (`REQ-M7-002`).
+    pub pathology: PathologyTelemetry,
     /// Тик начала второго тайма: минута матча считается от него.
     #[serde(skip)]
     half_start_tick: u32,
@@ -78,6 +82,7 @@ impl Telemetry {
         merge::add2f(&mut self.shape_sum, &other.shape_sum);
         merge::add1f(&mut self.dist_m, &other.dist_m);
         merge::add1(&mut self.sprints, &other.sprints);
+        self.pathology.merge(&other.pathology);
         self.live_ticks = self.live_ticks.saturating_add(other.live_ticks);
         for (a, b) in self.max_speed_ms.iter_mut().zip(other.max_speed_ms.iter()) {
             *a = a.max(*b);
@@ -139,14 +144,17 @@ impl Telemetry {
 
     /// Пас запущен: корзина длины от бьющего до точки цели.
     pub fn on_pass(&mut self, team: usize, from: Vec2, to: Vec2) {
-        let bin = pass_len_bin(from.distance(to));
+        let len = from.distance(to);
+        let bin = pass_len_bin(len);
         self.pass_len_hist[team][bin] += 1;
         self.pass_len_bin = bin as u8;
+        self.pathology.on_pass(len, team);
     }
 
     /// Пас принят партнёром: та же корзина длины и счётчик передач владения.
     pub fn on_pass_ok(&mut self, team: usize) {
         self.pass_len_ok_hist[team][self.pass_len_bin as usize] += 1;
+        self.pathology.on_pass_ok(team);
         if self.poss_open && self.poss_team as usize == team {
             self.poss_passes = self.poss_passes.saturating_add(1);
         }
@@ -154,6 +162,7 @@ impl Telemetry {
 
     /// Новое владение: предыдущее закрывается (число передач или удар в конце).
     pub fn on_acquire(&mut self, team: usize) {
+        self.pathology.on_acquire();
         if self.poss_open {
             let prev = self.poss_team as usize;
             if self.poss_shot {
@@ -167,6 +176,11 @@ impl Telemetry {
         self.poss_team = team as u8;
         self.poss_passes = 0;
         self.poss_shot = false;
+    }
+
+    /// Был ли в текущем владении команды зарегистрированный удар или пенальти.
+    pub fn possession_had_shot(&self, team: usize) -> bool {
+        self.poss_open && self.poss_team as usize == team && self.poss_shot
     }
 
     /// Тик живой игры: дистанция, максимальная скорость и спринты игроков, тики владения.

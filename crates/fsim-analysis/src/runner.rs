@@ -1,9 +1,11 @@
 //! Параллельный пакетный прогон матчей (`REQ-M7-003`).
 
 use crate::record::MatchRecord;
+use fsim_core::attrs::Attr;
 use fsim_core::coach::CoachMode;
 use fsim_core::config::{Config, Formations};
-use fsim_core::data::STARTERS;
+use fsim_core::context::MatchContext;
+use fsim_core::data::{Squad, STARTERS};
 use fsim_core::live_match::LiveMatch;
 use fsim_core::positioning::team::TeamSetup;
 use fsim_core::sink::NoopSink;
@@ -21,6 +23,50 @@ pub enum HomeMode {
     B,
 }
 
+/// Правка одного фактора для пары одинаковых составов (`REQ-M7-006`).
+///
+/// Нейтральное значение `Default` ничего не меняет: старые пакетные прогоны не зависят
+/// от появления поля в [`BatchSpec`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tweak {
+    /// Дождь 0–1 для контекста матча.
+    pub rain: Option<f32>,
+    /// Атрибут всех игроков A и его значение.
+    pub attr: Option<(Attr, f32)>,
+    /// Сыгранность команды A.
+    pub cohesion: Option<f32>,
+    /// Знакомство A с тактикой.
+    pub familiarity: Option<f32>,
+}
+
+impl Tweak {
+    /// Применить правку к составу A до сборки [`TeamSetup`].
+    pub fn apply_squad(&self, squad: &mut Squad) {
+        if let Some((attr, value)) = self.attr {
+            for p in &mut squad.players {
+                p.attrs[attr as usize] = value.clamp(0.0, 1.0);
+            }
+        }
+    }
+
+    /// Применить правку к готовой тактической заготовке A.
+    pub fn apply_setup(&self, setup: &mut TeamSetup) {
+        if let Some(v) = self.cohesion {
+            setup.cohesion = v;
+        }
+        if let Some(v) = self.familiarity {
+            setup.familiarity = v;
+        }
+    }
+
+    /// Применить правку к контексту матча.
+    pub fn apply_context(&self, ctx: &mut MatchContext) {
+        if let Some(v) = self.rain {
+            ctx.rain = v;
+        }
+    }
+}
+
 /// Параметры пакета.
 #[derive(Clone, Debug)]
 pub struct BatchSpec {
@@ -33,6 +79,7 @@ pub struct BatchSpec {
     pub quality: Option<f32>,
     pub home: HomeMode,
     pub coach: bool,
+    pub tweak: Tweak,
 }
 
 impl Default for BatchSpec {
@@ -47,6 +94,7 @@ impl Default for BatchSpec {
             quality: None,
             home: HomeMode::Alternate,
             coach: false,
+            tweak: Tweak::default(),
         }
     }
 }
@@ -94,8 +142,9 @@ fn play_one(
     i: usize,
 ) -> Result<MatchRecord, String> {
     let seed = spec.seed0.wrapping_add(i as u64);
-    let (a, b) = generate_equal_pair(gen_cfg, formations, seed, &spec.formation_a, spec.quality)
-        .map_err(|e| e.to_string())?;
+    let (mut a, b) =
+        generate_equal_pair(gen_cfg, formations, seed, &spec.formation_a, spec.quality)
+            .map_err(|e| e.to_string())?;
     // `generate_equal_pair` задаёт одну схему; для второй схемы берём ту же пару, но B
     // генерируем с его схемой (тот же посев игроков).
     let b = if spec.formation_b == spec.formation_a {
@@ -105,6 +154,7 @@ fn play_one(
             .map_err(|e| e.to_string())?
             .1
     };
+    spec.tweak.apply_squad(&mut a);
     let style_a = cfg
         .styles
         .get(&spec.style_a)
@@ -113,11 +163,13 @@ fn play_one(
         .styles
         .get(&spec.style_b)
         .ok_or_else(|| format!("стиль `{}` не найден", spec.style_b))?;
-    let ta = TeamSetup::from_squad(cfg, &a, style_a)?;
+    let mut ta = TeamSetup::from_squad(cfg, &a, style_a)?;
+    spec.tweak.apply_setup(&mut ta);
     let tb = TeamSetup::from_squad(cfg, &b, style_b)?;
     let pos = slot_positions(&ta, &tb);
     let mut ctx = cfg.context.default;
     ctx.home = spec.home_of(i);
+    spec.tweak.apply_context(&mut ctx);
     let mut m = LiveMatch::with_context(seed, cfg, [ta, tb], ctx, NoopSink);
     if spec.coach {
         m.set_coach(CoachMode::On);

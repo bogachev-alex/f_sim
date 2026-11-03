@@ -4,5 +4,6 @@ pub mod aggregate;
 pub mod record;
 pub mod report;
 pub mod runner;
+pub mod sensitivity;
 pub mod targets;
 pub mod validation;

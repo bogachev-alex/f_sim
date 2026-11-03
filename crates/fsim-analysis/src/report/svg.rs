@@ -13,7 +13,7 @@ fn finite(x: f64) -> f64 {
 }
 
 /// Координата с одним знаком после запятой.
-fn num(x: f64) -> String {
+pub(crate) fn num(x: f64) -> String {
     format!("{:.1}", finite(x))
 }
 

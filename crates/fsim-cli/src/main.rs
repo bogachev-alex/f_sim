@@ -191,6 +191,34 @@ enum Cmd {
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
+    /// Чувствительность исходов к одному фактору (`docs/07-validation.md` §8).
+    Sensitivity {
+        /// home, rain, fatigue, cohesion, familiarity или attr:<name>.
+        #[arg(long, conflicts_with = "all")]
+        factor: Option<String>,
+        /// Все факторы и все атрибуты; компактная сводка и HTML.
+        #[arg(long)]
+        all: bool,
+        /// Нижнее плечо; по умолчанию из `config/sensitivity.json`.
+        #[arg(long)]
+        low: Option<f64>,
+        /// Верхнее плечо; по умолчанию из `config/sensitivity.json`.
+        #[arg(long)]
+        high: Option<f64>,
+        /// Матчей на плечо; по умолчанию 300 для одного фактора и 100 для `--all`.
+        #[arg(long)]
+        n: Option<usize>,
+        /// Число потоков; по умолчанию — доступные ядра.
+        #[arg(long)]
+        threads: Option<usize>,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        /// HTML-страница `--all`; по умолчанию `data/reports/sensitivity.html`.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long, default_value = "config")]
+        dir: PathBuf,
+    },
     /// Сгенерировать пару одинаковых составов (A и B) в `data/squads/`.
     GenSquads {
         #[arg(long, default_value_t = 1)]
@@ -677,6 +705,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 quality,
                 home,
                 coach,
+                tweak: fsim_analysis::runner::Tweak::default(),
             };
             let targets = fsim_analysis::targets::Targets::embedded()?;
             let start = std::time::Instant::now();
@@ -823,6 +852,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 quality,
                 home,
                 coach,
+                tweak: fsim_analysis::runner::Tweak::default(),
             };
             let targets = fsim_analysis::targets::Targets::embedded()?;
             let start = std::time::Instant::now();
@@ -854,6 +884,72 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             println!("отчёт: {}", out.display());
             if strict && red > 0 {
                 return Err(format!("--strict: красных патологий {red}").into());
+            }
+        }
+        Cmd::Sensitivity {
+            factor,
+            all,
+            low,
+            high,
+            n,
+            threads,
+            seed,
+            out,
+            dir,
+        } => {
+            let cfg = Config::load_dir(&dir)?;
+            let gen = GenConfig::from_json(&std::fs::read_to_string(dir.join("generator.json"))?)?;
+            let sens = fsim_analysis::sensitivity::Sensitivity::embedded()?;
+            let threads = threads.unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(|v| v.get())
+                    .unwrap_or(1)
+            });
+            let base = fsim_analysis::runner::BatchSpec {
+                n: n.unwrap_or(if all { 100 } else { 300 }),
+                seed0: seed,
+                ..fsim_analysis::runner::BatchSpec::default()
+            };
+            let ctx = fsim_analysis::sensitivity::run::RunCtx {
+                cfg: &cfg,
+                gen_cfg: &gen,
+                formations: &cfg.formations,
+                sens: &sens,
+                threads,
+            };
+            let start = std::time::Instant::now();
+            if all {
+                let runs = fsim_analysis::sensitivity::run_all(&base, &ctx)?;
+                fsim_analysis::sensitivity::text::print_summary(&runs);
+                let path = out.unwrap_or_else(|| PathBuf::from("data/reports/sensitivity.html"));
+                let meta = fsim_analysis::sensitivity::html::SensitivityMeta {
+                    n: base.n,
+                    seed0: seed,
+                    threads,
+                    elapsed_s: start.elapsed().as_secs_f64(),
+                };
+                fsim_analysis::sensitivity::html::write_report(&path, &runs, &meta)?;
+                println!("отчёт: {}", path.display());
+            } else {
+                let Some(name) = factor else {
+                    return Err("нужен --factor <f> или --all".into());
+                };
+                let factor = fsim_analysis::sensitivity::Factor::parse(&name)?;
+                let (lo, hi) = sens.defaults(&factor);
+                let low = low.unwrap_or(lo);
+                let high = high.unwrap_or(hi);
+                let run = fsim_analysis::sensitivity::run_factor(&factor, low, high, &base, &ctx)?;
+                fsim_analysis::sensitivity::text::print_factor(&run);
+                if let Some(path) = out {
+                    let meta = fsim_analysis::sensitivity::html::SensitivityMeta {
+                        n: base.n,
+                        seed0: seed,
+                        threads,
+                        elapsed_s: start.elapsed().as_secs_f64(),
+                    };
+                    fsim_analysis::sensitivity::html::write_report(&path, &[run], &meta)?;
+                    println!("отчёт: {}", path.display());
+                }
             }
         }
         Cmd::GenSquads {

@@ -1,0 +1,59 @@
+{
+  "note": "Ожидания docs/07-validation.md §8. low/high — значения фактора; для home 0 — без хозяев, 1 — A дома.",
+  "default_low": 0.2,
+  "default_high": 0.75,
+  "factors": {
+    "home": {
+      "low": 0.0,
+      "high": 1.0,
+      "expectations": [
+        { "metric": "goal_diff", "sign": "+", "min_abs": 0.30, "max_abs": 0.40 }
+      ]
+    },
+    "rain": {
+      "low": 0.0,
+      "high": 0.8,
+      "expectations": [
+        { "metric": "pass_accuracy", "sign": "-", "min_abs": 0.0, "max_abs": 1.0 },
+        { "metric": "goals_per_match", "kind": "ratio_min", "min_abs": 0.7, "max_abs": 5.0 }
+      ]
+    },
+    "fatigue": {
+      "low": 0.2,
+      "high": 0.75,
+      "expectations": [
+        { "metric": "conceded_last30", "sign": "-", "min_abs": 0.0, "max_abs": 100.0 },
+        { "metric": "distance_km", "sign": "+", "min_abs": 0.0, "max_abs": 100.0 }
+      ]
+    },
+    "cohesion": {
+      "low": 0.2,
+      "high": 0.8,
+      "expectations": [
+        { "metric": "goal_diff", "sign": "+", "min_abs": 0.0, "max_abs": 0.5 }
+      ]
+    },
+    "familiarity": {
+      "low": 0.2,
+      "high": 0.8,
+      "expectations": [
+        { "metric": "goal_diff", "sign": "+", "min_abs": 0.0, "max_abs": 0.5 }
+      ]
+    }
+  },
+  "attr_expectations": [
+    { "metric": "goal_diff", "sign": "+", "min_abs": 0.0, "max_abs": 100.0 }
+  ],
+  "neutral_attrs": [
+    "aggression",
+    "temperament",
+    "work_rate",
+    "flair",
+    "bravery",
+    "big_matches",
+    "consistency",
+    "leadership",
+    "pressure_handling",
+    "natural_fitness"
+  ]
+}

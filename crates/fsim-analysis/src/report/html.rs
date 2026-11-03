@@ -23,7 +23,7 @@ pub fn esc(s: &str) -> String {
 }
 
 /// Число с фиксированной точностью; нечисло — прочерк.
-pub(super) fn f(x: f64, p: usize) -> String {
+pub(crate) fn f(x: f64, p: usize) -> String {
     if x.is_finite() {
         format!("{x:.p$}", p = p)
     } else {
@@ -39,15 +39,36 @@ fn status_class(s: Status) -> &'static str {
     }
 }
 
-pub(super) fn badge(text: &str, class: &str) -> String {
+pub(crate) fn badge(text: &str, class: &str) -> String {
     format!("<span class=\"badge {class}\">{}</span>", esc(text))
 }
 
-pub(super) fn status_badge(st: Option<Status>) -> String {
+pub(crate) fn status_badge(st: Option<Status>) -> String {
     match st {
         Some(s) => badge(s.label(), status_class(s)),
         None => badge("н/д", "muted"),
     }
+}
+
+/// Начало самодостаточной страницы: шапка, стили и заголовок.
+pub(crate) fn shell(out: &mut String, title: &str, subtitle: &str) {
+    out.push_str("<!doctype html><html lang=\"ru\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">");
+    let _ = write!(
+        out,
+        "<title>{}</title><style>{CSS}</style></head><body><main>",
+        esc(title)
+    );
+    let _ = write!(
+        out,
+        "<h1>{}</h1><p class=\"sub\">{}</p>",
+        esc(title),
+        esc(subtitle)
+    );
+}
+
+/// Закрыть страницу, начатую [`shell`].
+pub(crate) fn page_end(out: &mut String) {
+    out.push_str("</main></body></html>");
 }
 
 /// Полная самодостаточная страница.
@@ -81,7 +102,7 @@ fn head(out: &mut String, meta: &ReportMeta) {
     );
 }
 
-pub(super) fn section_start(out: &mut String, id: &str, title: &str) {
+pub(crate) fn section_start(out: &mut String, id: &str, title: &str) {
     let _ = write!(out, "<section id=\"{id}\"><h2>{}</h2>", esc(title));
 }
 

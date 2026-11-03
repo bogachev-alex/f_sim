@@ -1,0 +1,54 @@
+{
+  "task": "m7-006",
+  "status": "done",
+  "summary": "Added `sensitivity` module: Factor/Tweak, paired effects+95% CI, config expectations/statuses, HTML report, `fsim sensitivity --factor|--all`; BatchSpec has neutral Tweak. No fsim-core edits; verify full green.\n\n--all --n 40 --threads 8: home 0.00±0.00 неясно; rain 1.98±2.53 ok; fatigue 4.28±2.21 ok; cohesion -0.20±2.98 неясно; familiarity -0.70±2.77 неясно; attr pace +19.48 ok, tackling +16.75 ok, passing -6.93 wrong sign.\nhome: goal_diff 0.00±0.00 неясно (crowd_fill=0). rain: pass_accuracy -0.019±0.011 ok; goals 41.30→43.93 ratio ok; goal_diff +1.98±2.53.",
+  "commit": "55e1807",
+  "branch": "feat/m7-006",
+  "files": [
+    "config/sensitivity.json",
+    "crates/fsim-analysis/src/lib.rs",
+    "crates/fsim-analysis/src/report/html.rs",
+    "crates/fsim-analysis/src/report/svg.rs",
+    "crates/fsim-analysis/src/runner.rs",
+    "crates/fsim-analysis/src/sensitivity/config.rs",
+    "crates/fsim-analysis/src/sensitivity/effect.rs",
+    "crates/fsim-analysis/src/sensitivity/html.rs",
+    "crates/fsim-analysis/src/sensitivity/metric.rs",
+    "crates/fsim-analysis/src/sensitivity/mod.rs",
+    "crates/fsim-analysis/src/sensitivity/run.rs",
+    "crates/fsim-analysis/src/sensitivity/text.rs",
+    "crates/fsim-analysis/tests/new_sensitivity.rs",
+    "crates/fsim-analysis/tests/new_sensitivity_config.rs",
+    "crates/fsim-cli/src/main.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M7-006",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-analysis",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "fsim sensitivity --all --n 40 --threads 8",
+      "ok": true
+    },
+    {
+      "cmd": "fsim sensitivity --factor home --n 40 --threads 8",
+      "ok": true
+    },
+    {
+      "cmd": "fsim sensitivity --factor rain --n 40 --threads 8",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

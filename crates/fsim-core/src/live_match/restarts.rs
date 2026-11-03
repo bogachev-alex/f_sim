@@ -24,6 +24,20 @@ impl<S: FrameSink> LiveMatch<S> {
                 // Гол в ворота `side`: забила команда, атакующая эти ворота.
                 let scorer = if side > 0.0 { 0 } else { 1 };
                 self.stats.goals[scorer] += 1;
+                let half = self.clock.half();
+                let minute = self
+                    .telemetry
+                    .match_minute(self.world.tick, self.hz, half == 1);
+                let from_shot = self.shot.is_some_and(|sh| sh.team as usize == scorer);
+                let ball = self.ball2();
+                self.telemetry.on_goal(
+                    scorer,
+                    half,
+                    minute,
+                    ball,
+                    self.phys.pitch.length_m,
+                    from_shot,
+                );
                 self.log(|| format!("ГОЛ команда {scorer}"));
                 if self.shot.is_some_and(|sh| sh.team as usize == scorer) {
                     self.stats.shots_on_target[scorer] += 1;

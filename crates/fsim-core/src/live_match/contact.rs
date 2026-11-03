@@ -337,6 +337,7 @@ impl<S: FrameSink> LiveMatch<S> {
                 if Some(n) != kicker {
                     if k == team {
                         self.stats.passes_ok[k] += 1;
+                        self.telemetry.on_pass_ok(k);
                         self.stats.pass_completed[self.pass_kind as usize] += 1;
                         self.stats.pass_calibration[self.pass_bucket as usize][1] += 1;
                         self.track_pingpong(kicker.unwrap_or(0), n);

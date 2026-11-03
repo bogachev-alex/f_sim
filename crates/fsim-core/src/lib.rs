@@ -31,6 +31,7 @@ pub mod setpieces;
 pub mod sink;
 pub mod skills;
 pub mod team_play;
+pub mod telemetry;
 pub mod value;
 pub mod world;
 

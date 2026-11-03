@@ -23,12 +23,14 @@ pub struct MatchRecord {
     pub offsides: [u32; 2],
     pub corners: [u32; 2],
     pub home: Option<u8>,
+    /// Индекс [`fsim_core::data::Position::ALL`] для каждого глобального слота (22).
+    pub pos: [u8; 22],
     pub telemetry: Telemetry,
 }
 
 impl MatchRecord {
     /// Снимок законченного матча.
-    pub fn from_match(m: &LiveMatch<NoopSink>, seed: u64, home: Option<u8>) -> Self {
+    pub fn from_match(m: &LiveMatch<NoopSink>, seed: u64, home: Option<u8>, pos: [u8; 22]) -> Self {
         let s: &MatchStats = &m.stats;
         MatchRecord {
             seed,
@@ -48,6 +50,7 @@ impl MatchRecord {
             offsides: s.offsides,
             corners: s.corners,
             home,
+            pos,
             telemetry: *m.telemetry(),
         }
     }

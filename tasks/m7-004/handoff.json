@@ -1,0 +1,47 @@
+{
+  "task": "m7-004",
+  "status": "done",
+  "summary": "Extended fsim-analysis with MatchRecord.pos, merged telemetry, config-driven distributions (KS/W1), ranges, physics-by-position, orderings and pathology verdicts in one serializable Validation; fsim batch now prints all sections and --json writes Validation. `fsim batch --n 100 --threads 8`: 100 matches in 7.00 s, 27 deviations — total_goals KS .870, shot_xg .462, possession_passes .500; field_distance 15.92 km, field_sprints 178.5; red pathologies: swarm 4.70, stuck 42.7 s, empty box .759, goals without shot .033. No tuning. verify fast and full pass.",
+  "commit": "d9de010",
+  "branch": "feat/m7-004",
+  "files": [
+    "config/targets.json",
+    "crates/fsim-analysis/src/lib.rs",
+    "crates/fsim-analysis/src/record.rs",
+    "crates/fsim-analysis/src/runner.rs",
+    "crates/fsim-analysis/src/targets.rs",
+    "crates/fsim-analysis/src/targets/check.rs",
+    "crates/fsim-analysis/src/validation/dist.rs",
+    "crates/fsim-analysis/src/validation/mod.rs",
+    "crates/fsim-analysis/src/validation/pathology.rs",
+    "crates/fsim-analysis/src/validation/physics.rs",
+    "crates/fsim-analysis/src/validation/ranges.rs",
+    "crates/fsim-analysis/tests/new_batch.rs",
+    "crates/fsim-analysis/tests/new_validation.rs",
+    "crates/fsim-analysis/tests/new_validation_physics.rs",
+    "crates/fsim-cli/src/main.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M7-004",
+      "note": "Validation, targets sections, CLI sections, tests",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-analysis",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "cargo run -q --release -p fsim-cli -- batch --n 100 --threads 8",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

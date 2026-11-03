@@ -3,9 +3,11 @@
 use crate::record::MatchRecord;
 use fsim_core::coach::CoachMode;
 use fsim_core::config::{Config, Formations};
+use fsim_core::data::STARTERS;
 use fsim_core::live_match::LiveMatch;
 use fsim_core::positioning::team::TeamSetup;
 use fsim_core::sink::NoopSink;
+use fsim_core::world::PLAYERS;
 use fsim_gen::{generate_equal_pair, GenConfig};
 use rayon::prelude::*;
 
@@ -113,6 +115,7 @@ fn play_one(
         .ok_or_else(|| format!("стиль `{}` не найден", spec.style_b))?;
     let ta = TeamSetup::from_squad(cfg, &a, style_a)?;
     let tb = TeamSetup::from_squad(cfg, &b, style_b)?;
+    let pos = slot_positions(&ta, &tb);
     let mut ctx = cfg.context.default;
     ctx.home = spec.home_of(i);
     let mut m = LiveMatch::with_context(seed, cfg, [ta, tb], ctx, NoopSink);
@@ -120,5 +123,16 @@ fn play_one(
         m.set_coach(CoachMode::On);
     }
     m.run_full();
-    Ok(MatchRecord::from_match(&m, seed, ctx.home))
+    Ok(MatchRecord::from_match(&m, seed, ctx.home, pos))
+}
+
+/// Позиции стартовых слотов обеих команд; замена сохраняет позицию слота.
+fn slot_positions(a: &TeamSetup, b: &TeamSetup) -> [u8; PLAYERS] {
+    let mut pos = [0u8; PLAYERS];
+    for (team, setup) in [a, b].into_iter().enumerate() {
+        for (slot, s) in setup.slots.iter().take(STARTERS).enumerate() {
+            pos[team * STARTERS + slot] = s.pos as u8;
+        }
+    }
+    pos
 }

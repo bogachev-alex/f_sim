@@ -2,6 +2,7 @@
 
 pub mod aggregate;
 pub mod budget;
+pub mod calibrate;
 pub mod record;
 pub mod report;
 pub mod runner;

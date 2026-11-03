@@ -237,6 +237,29 @@ enum Cmd {
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
+    /// Калибровка коэффициентов CMA-ES (`docs/07-validation.md` §11).
+    Calibrate {
+        /// Файл параметров поиска.
+        #[arg(long, default_value = "config/calibration.json")]
+        config: PathBuf,
+        #[arg(long, default_value = "config")]
+        dir: PathBuf,
+        /// Каталог чекпоинтов, `best.json` и `history.csv`.
+        #[arg(long, default_value = "data/calibration")]
+        out: PathBuf,
+        /// Без поиска: цель текущего конфига на обучении и holdout.
+        #[arg(long)]
+        eval: bool,
+        /// Предел поколений; по умолчанию из `calibration.json`.
+        #[arg(long)]
+        generations: Option<usize>,
+        /// Продолжить с `state.json`.
+        #[arg(long)]
+        resume: bool,
+        /// Число потоков на пакет; по умолчанию — доступные ядра.
+        #[arg(long)]
+        threads: Option<usize>,
+    },
     /// Сгенерировать пару одинаковых составов (A и B) в `data/squads/`.
     GenSquads {
         #[arg(long, default_value_t = 1)]
@@ -1074,6 +1097,50 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        Cmd::Calibrate {
+            config,
+            dir,
+            out,
+            eval,
+            generations,
+            resume,
+            threads,
+        } => {
+            use fsim_analysis::calibrate as cal;
+            let calib = cal::Calibration::from_file(&config)?;
+            let threads = threads.unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(|v| v.get())
+                    .unwrap_or(1)
+            });
+            if eval {
+                let values = cal::initial_norm(&calib, &dir)?;
+                let evaluator = cal::Evaluator::new(&calib, &dir, threads)?;
+                let (v_train, b_train) = evaluator.evaluate_validation(
+                    &values,
+                    calib.eval.seed0,
+                    calib.eval.matches_per_pair,
+                    calib.eval.seed_stride,
+                )?;
+                println!("обучение (поколение 0):");
+                cal::print_eval(&v_train, &b_train, &calib.weights);
+                let (v_hold, b_hold) = evaluator.evaluate_validation(
+                    &values,
+                    calib.holdout.seed0,
+                    calib.holdout.matches_per_pair,
+                    calib.eval.seed_stride,
+                )?;
+                println!("holdout:");
+                cal::print_eval(&v_hold, &b_hold, &calib.weights);
+            } else {
+                let limit = generations.unwrap_or(calib.cmaes.max_generations);
+                if limit == 0 {
+                    return Err("--generations: нужно больше нуля".into());
+                }
+                let report = cal::run_search(&calib, &dir, &out, limit, resume, threads)?;
+                print_calibration(&calib, &report);
+            }
+        }
         Cmd::GenSquads {
             seed,
             formation,
@@ -1093,6 +1160,29 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+fn print_calibration(
+    calib: &fsim_analysis::calibrate::Calibration,
+    r: &fsim_analysis::calibrate::SearchReport,
+) {
+    use fsim_analysis::calibrate::absolute;
+    println!("базовая линия -> лучшее (поколений {}):", r.generations);
+    println!("{:<12}{:>14}{:>14}", "", "базовая", "лучшая");
+    println!(
+        "{:<12}{:>14.6}{:>14.6}",
+        "обучение", r.baseline_train, r.best_train
+    );
+    println!(
+        "{:<12}{:>14.6}{:>14.6}",
+        "holdout", r.baseline_holdout, r.best_holdout
+    );
+    println!("параметры (старое -> новое):");
+    let old = absolute(calib, &r.initial);
+    let new = absolute(calib, &r.best);
+    for ((p, a), b) in calib.params.iter().zip(old).zip(new) {
+        println!("  {}.{}: {a:.4} -> {b:.4}", p.file, p.path);
+    }
 }
 
 fn home_label(home: fsim_analysis::runner::HomeMode) -> &'static str {

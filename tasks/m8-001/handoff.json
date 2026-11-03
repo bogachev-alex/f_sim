@@ -1,0 +1,67 @@
+{
+  "task": "m8-001",
+  "status": "done",
+  "summary": "Added calibrate module (overlay ConfigSource, full CMA-ES + Jacobi, ln objective, CRN evaluator, holdout, state/best/history checkpoints) and `fsim calibrate [--eval|--generations|--resume]`; updated .gitignore, data/calibration/.gitkeep, codemap. Tests cover sphere/Rosenbrock/determinism, Jacobi, bounds, overlay, objective, shipped config, e2e/resume. `--eval`: train 34.636/holdout 34.924 (goals 48.8 vs 2.5-3, pass accuracy 0.408 vs 0.75-0.88). Pop6/matches6: gen1 best 33.131152 median 40.426468 sigma 0.216237 17.81s; gen2 best 33.131152 median 4672.059085 sigma 0.208359 17.55s.",
+  "commit": "e04725e",
+  "branch": "feat/m8-001",
+  "files": [
+    ".gitignore",
+    "crates/fsim-analysis/src/calibrate/cmaes/eigen.rs",
+    "crates/fsim-analysis/src/calibrate/cmaes/mod.rs",
+    "crates/fsim-analysis/src/calibrate/cmaes/rng.rs",
+    "crates/fsim-analysis/src/calibrate/config.rs",
+    "crates/fsim-analysis/src/calibrate/driver.rs",
+    "crates/fsim-analysis/src/calibrate/mod.rs",
+    "crates/fsim-analysis/src/calibrate/objective.rs",
+    "crates/fsim-analysis/src/calibrate/output.rs",
+    "crates/fsim-analysis/src/calibrate/params.rs",
+    "crates/fsim-analysis/src/calibrate/search.rs",
+    "crates/fsim-analysis/src/lib.rs",
+    "crates/fsim-analysis/tests/new_calibrate.rs",
+    "crates/fsim-analysis/tests/new_calibrate_e2e.rs",
+    "crates/fsim-cli/src/main.rs",
+    "data/calibration/.gitkeep",
+    "docs/agents/codemap.md"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M8-001",
+      "note": "CMA-ES search, --eval, holdout, checkpoints and tests implemented",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-analysis",
+      "ok": false
+    },
+    {
+      "cmd": "verify fast fsim-cli",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": false
+    },
+    {
+      "cmd": "target/release/fsim calibrate --eval",
+      "ok": true
+    },
+    {
+      "cmd": "target/release/fsim calibrate --config data/calibration/tmp-cal6.json --generations 2",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -p fsim-analysis --test new_calibrate",
+      "ok": true
+    },
+    {
+      "cmd": "cargo test -p fsim-analysis --test new_calibrate_e2e",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": [
+    "verify fast/full fail only the pre-existing tests/new_batch.rs throughput_smoke (16 matches under 30 s) on a heavily loaded host; isolated it takes 28 s and all new calibration tests pass."
+  ]
+}

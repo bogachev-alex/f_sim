@@ -3,8 +3,10 @@
 /viewer/dist
 /data/reports/*
 /data/squads/*
+/data/perf/*
 !/data/reports/.gitkeep
 !/data/squads/.gitkeep
+!/data/perf/.gitkeep
 .DS_Store
 /viewer/src/wasm
 /viewer/src/generated

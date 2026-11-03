@@ -1,0 +1,11 @@
+{
+  "task": "m7-007",
+  "status": "done",
+  "summary": "Performance budgets: fsim batch --check-budget (projected 10k matches on 8 cores vs batch_budget_min), fsim perf (baseline regression, data/perf/baseline.json, untracked), scripts/wasm-budget.mjs (16x browser frame budget), pure logic in fsim-analysis budget.rs with tests; recipes budget and wasm-budget wired into just check. Finished by hand after DeepSeek API stream drops.",
+  "reqs": [
+    { "id": "REQ-M7-007", "status": "ok", "note": "three budget gates in just check" }
+  ],
+  "ran": [],
+  "questions": [],
+  "deviations": []
+}

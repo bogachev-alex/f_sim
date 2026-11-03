@@ -27,3 +27,10 @@ Order of work: dynamics -> match clock/halves -> context -> offside -> referee -
 - REQ-M6-007 Goalkeeper: bisector positioning, rush-out and 1v1, crosses, distribution (short/long by style and pressure).
 - REQ-M6-008 Coach AI: substitutions (fatigue, yellow-carded defender, score after 60'), score-based style shifts after 70', half-time metric analysis, `no_coach` mode (default for matchup analysis).
 - REQ-M6-009 Unit scenarios for every rule above pass in `cargo test` (one test file per rule), full match runs deterministic (native == WASM) within the time budget.
+- REQ-M7-001 Match telemetry in the core (no behavior change): fixed-array histograms and per-player accumulators for goals by 15-minute bucket, shot map (zone, distance, xG), pass length, possession length and share ending in a shot, distance/sprints/max speed by player, block shape metrics.
+- REQ-M7-002 Pathology telemetry in the core (no behavior change): jitter, swarm around the ball, empty penalty-box zones, stuck ball, shape stretch, unreachable events, ping-pong (`docs/07-validation.md` §9).
+- REQ-M7-003 `fsim-analysis` batch runner: parallel deterministic batches over generated squads, aggregates with confidence intervals, `config/targets.json` (`docs/07-validation.md` §1) with ok/low/high status, `fsim batch`.
+- REQ-M7-004 Distributions and physics by position compared with targets (KS/Wasserstein), pathology detector thresholds in `targets.json`.
+- REQ-M7-005 HTML report with inline SVG in `data/reports/` (target / actual / status table, distributions, deviations list) and `fsim validate`.
+- REQ-M7-006 `fsim sensitivity --factor home|rain|attr:<name>|fatigue` per `docs/07-validation.md` §8.
+- REQ-M7-007 Budgets in CI: batch throughput gate and `full_match` regression gate (`config/perf.json`), part of `just check`.

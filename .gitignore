@@ -4,9 +4,11 @@
 /data/reports/*
 /data/squads/*
 /data/perf/*
+/data/calibration/*
 !/data/reports/.gitkeep
 !/data/squads/.gitkeep
 !/data/perf/.gitkeep
+!/data/calibration/.gitkeep
 .DS_Store
 /viewer/src/wasm
 /viewer/src/generated

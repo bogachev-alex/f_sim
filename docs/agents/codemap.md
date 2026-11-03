@@ -25,6 +25,8 @@ Engine crate `crates/fsim-core/src`:
 Other crates: `fsim-wasm` (Engine for the viewer, frame layout in `info.rs`), `fsim-cli` (`match`, `shape`, `determinism`, `gen-squads`), `fsim-gen` (squad generator).
 - `fsim batch --check-budget`: лучший из двух пакетов, проекция на `batch_cores` против `perf.batch_budget_min` (`fsim-analysis/src/budget.rs`).
 - `fsim perf [--update]`: базовая линия `data/perf/baseline.json` и проверка регрессии полного матча и пакета.
+- `fsim calibrate [--eval] [--generations N] [--resume]`: CMA-ES по `config/calibration.json`, общие seed на поколение, holdout и чекпоинты в `data/calibration/` (`fsim-analysis/src/calibrate/`).
+- `fsim calibrate --eval`: цель текущего конфига на обучающих seed поколения 0 и на holdout без поиска; `--resume` продолжает с `state.json`.
 - `wasm-budget`: рецепт `just wasm-budget` + `scripts/wasm-budget.mjs` — p99 и среднее время кадра WASM-движка.
 
 Tests: `crates/fsim-core/tests/*.rs` (positioning, defense, live_match, models, physics, determinism, alloc, config). Viewer tests: `viewer/src/*.test.ts`.

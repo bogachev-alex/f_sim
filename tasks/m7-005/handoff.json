@@ -1,0 +1,46 @@
+{
+  "task": "m7-005",
+  "status": "done",
+  "summary": "Added deterministic self-contained HTML validation report (inline SVG bars/range/hbar, light+dark CSS, escaped text, no scripts/external refs) and `fsim validate` plus `fsim batch --report [path]`. Library exposes report::{ReportMeta, render_html, write_report}. CLI validate: 40 matches in 2.74 s (14.6 matches/s, 8 threads), 27 deviations, 4 red pathologies, report 39109 bytes (38 KB). New tests cover escaping, all sections/statuses, structure/size, determinism, SVG edge cases, write_report and a real 8-match batch. Full verify green; golden hashes unchanged.",
+  "commit": "e9d9905",
+  "branch": "feat/m7-005",
+  "files": [
+    "crates/fsim-analysis/src/lib.rs",
+    "crates/fsim-analysis/src/report/html.rs",
+    "crates/fsim-analysis/src/report/mod.rs",
+    "crates/fsim-analysis/src/report/sections.rs",
+    "crates/fsim-analysis/src/report/svg.rs",
+    "crates/fsim-analysis/tests/new_report.rs",
+    "crates/fsim-cli/src/main.rs"
+  ],
+  "reqs": [
+    {
+      "id": "REQ-M7-005",
+      "status": "ok"
+    }
+  ],
+  "ran": [
+    {
+      "cmd": "verify fast fsim-analysis",
+      "ok": true
+    },
+    {
+      "cmd": "verify fast fsim-cli",
+      "ok": true
+    },
+    {
+      "cmd": "verify full",
+      "ok": true
+    },
+    {
+      "cmd": "fsim validate --n 40 --threads 8 --out target/m7-005-report/validate.html",
+      "ok": true
+    },
+    {
+      "cmd": "fsim batch --n 2 --threads 1 --report target/m7-005-report/batch.html",
+      "ok": true
+    }
+  ],
+  "questions": [],
+  "deviations": []
+}

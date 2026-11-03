@@ -153,6 +153,41 @@ enum Cmd {
         /// Записать записи матчей, агрегаты и статусы в JSON.
         #[arg(long)]
         json: Option<PathBuf>,
+        /// Записать HTML-отчёт; без значения — `data/reports/validate.html`.
+        #[arg(long, num_args = 0..=1, default_missing_value = "data/reports/validate.html", value_name = "PATH")]
+        report: Option<PathBuf>,
+        #[arg(long, default_value = "config")]
+        dir: PathBuf,
+    },
+    /// Проверить пакет и записать HTML-отчёт; `--strict` — код 1 при красной патологии.
+    Validate {
+        #[arg(long, default_value_t = 200)]
+        n: usize,
+        /// Число потоков; по умолчанию — доступные ядра.
+        #[arg(long)]
+        threads: Option<usize>,
+        #[arg(long, default_value_t = 1)]
+        seed: u64,
+        #[arg(long, default_value = "positional")]
+        style_a: String,
+        #[arg(long, default_value = "gegenpress")]
+        style_b: String,
+        #[arg(long, default_value = "4-3-3")]
+        formation_a: String,
+        #[arg(long, default_value = "4-3-3")]
+        formation_b: String,
+        /// Общее качество составов 0–1; по умолчанию из `generator.json`.
+        #[arg(long)]
+        quality: Option<f32>,
+        #[arg(long, default_value = "alternate", value_parser = ["none", "alternate", "A", "B"])]
+        home: String,
+        #[arg(long)]
+        coach: bool,
+        #[arg(long, default_value = "data/reports/validate.html")]
+        out: PathBuf,
+        /// Выход с кодом 1, если есть красная строка патологии.
+        #[arg(long)]
+        strict: bool,
         #[arg(long, default_value = "config")]
         dir: PathBuf,
     },
@@ -616,6 +651,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             home,
             coach,
             json,
+            report,
             dir,
         } => {
             let cfg = Config::load_dir(&dir)?;
@@ -743,6 +779,82 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             if let Some(path) = json {
                 std::fs::write(path, serde_json::to_string_pretty(&v)?)?;
             }
+            if let Some(path) = report {
+                let meta = report_meta(&spec, threads, elapsed);
+                fsim_analysis::report::write_report(&path, &meta, &v)?;
+                println!("отчёт: {}", path.display());
+            }
+        }
+        Cmd::Validate {
+            n,
+            threads,
+            seed,
+            style_a,
+            style_b,
+            formation_a,
+            formation_b,
+            quality,
+            home,
+            coach,
+            out,
+            strict,
+            dir,
+        } => {
+            let cfg = Config::load_dir(&dir)?;
+            let gen = GenConfig::from_json(&std::fs::read_to_string(dir.join("generator.json"))?)?;
+            let home = match home.as_str() {
+                "none" => fsim_analysis::runner::HomeMode::None,
+                "alternate" => fsim_analysis::runner::HomeMode::Alternate,
+                "A" => fsim_analysis::runner::HomeMode::A,
+                _ => fsim_analysis::runner::HomeMode::B,
+            };
+            let threads = threads.unwrap_or_else(|| {
+                std::thread::available_parallelism()
+                    .map(|v| v.get())
+                    .unwrap_or(1)
+            });
+            let spec = fsim_analysis::runner::BatchSpec {
+                n,
+                seed0: seed,
+                style_a,
+                style_b,
+                formation_a,
+                formation_b,
+                quality,
+                home,
+                coach,
+            };
+            let targets = fsim_analysis::targets::Targets::embedded()?;
+            let start = std::time::Instant::now();
+            let records =
+                fsim_analysis::runner::run_batch(&spec, &cfg, &gen, &cfg.formations, threads)?;
+            let elapsed = start.elapsed().as_secs_f64();
+            let v = fsim_analysis::validation::validate(&records, &targets);
+            let per_s = if elapsed > 0.0 {
+                records.len() as f64 / elapsed
+            } else {
+                0.0
+            };
+            let red = v
+                .pathologies
+                .iter()
+                .filter(|p| p.status == fsim_analysis::validation::PathStatus::Red)
+                .count();
+            let meta = report_meta(&spec, threads, elapsed);
+            fsim_analysis::report::write_report(&out, &meta, &v)?;
+            println!(
+                "валидация: {} матчей за {:.2} с ({per_s:.1} матчей/с, потоков {threads})",
+                records.len(),
+                elapsed
+            );
+            println!(
+                "отклонений: {}, красных патологий: {red}",
+                v.deviations.len()
+            );
+            println!("отчёт: {}", out.display());
+            if strict && red > 0 {
+                return Err(format!("--strict: красных патологий {red}").into());
+            }
         }
         Cmd::GenSquads {
             seed,
@@ -763,4 +875,34 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+fn home_label(home: fsim_analysis::runner::HomeMode) -> &'static str {
+    use fsim_analysis::runner::HomeMode;
+    match home {
+        HomeMode::None => "нет",
+        HomeMode::Alternate => "по очереди",
+        HomeMode::A => "A",
+        HomeMode::B => "B",
+    }
+}
+
+fn report_meta(
+    spec: &fsim_analysis::runner::BatchSpec,
+    threads: usize,
+    elapsed_s: f64,
+) -> fsim_analysis::report::ReportMeta {
+    fsim_analysis::report::ReportMeta {
+        title: format!("Валидация: {} против {}", spec.style_a, spec.style_b),
+        n: spec.n,
+        seed0: spec.seed0,
+        style_a: spec.style_a.clone(),
+        style_b: spec.style_b.clone(),
+        formation_a: spec.formation_a.clone(),
+        formation_b: spec.formation_b.clone(),
+        home: home_label(spec.home).to_string(),
+        coach: spec.coach,
+        threads,
+        elapsed_s,
+    }
 }

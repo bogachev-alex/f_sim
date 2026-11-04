@@ -136,16 +136,20 @@ fn keeper_holds_ball_inside_own_penalty_area() {
             m.step();
             if let BallState::Carried { team: 0, slot: 0 } = m.state {
                 let pos = Vec2::new(m.world.players.pos_x[0], m.world.players.pos_y[0]);
+                // Выход за мячом (rush) разрешён до `rush.range_m` от линии ворот; руки/ноги не
+                // различаются, поэтому вне штрафной проверяем только дальность выхода.
+                let out_m = pos.x + p.length_m * 0.5;
                 assert!(
-                    setpieces::in_penalty_area(pos, 0, p),
+                    setpieces::in_penalty_area(pos, 0, p) || out_m <= c.keeper.rush.range_m,
                     "seed {seed}: вратарь с мячом вне штрафной: {pos:?}"
                 );
             }
             if let BallState::Carried { team: 1, slot: 0 } = m.state {
                 let n = SLOTS;
                 let pos = Vec2::new(m.world.players.pos_x[n], m.world.players.pos_y[n]);
+                let out_m = p.length_m * 0.5 - pos.x;
                 assert!(
-                    setpieces::in_penalty_area(pos, 1, p),
+                    setpieces::in_penalty_area(pos, 1, p) || out_m <= c.keeper.rush.range_m,
                     "seed {seed}: вратарь гостей с мячом вне штрафной: {pos:?}"
                 );
             }

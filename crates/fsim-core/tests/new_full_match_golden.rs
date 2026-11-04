@@ -35,7 +35,7 @@ fn full_match_golden_hashes() {
             None,
             0.0,
             false,
-            0xfc53_960d_55c7_5773u64,
+            0xfadc_287b_23a0_caa8u64,
         ),
         (
             7,
@@ -44,7 +44,7 @@ fn full_match_golden_hashes() {
             Some(0),
             0.6,
             false,
-            0x8f28_1154_239e_2008,
+            0x7b82_6117_3eaa_bebb,
         ),
         (
             3,
@@ -53,7 +53,7 @@ fn full_match_golden_hashes() {
             Some(1),
             0.2,
             true,
-            0xef38_708b_1ebd_d692,
+            0x700a_b82b_8e9a_8c99,
         ),
     ];
     for (seed, a, b, home, rain, coach, want) in cases {

@@ -34,6 +34,9 @@ const OUTFIELD: usize = STARTERS - 1;
 /// Стоимость назначения удалённому игроку: он всё равно стоит за полем.
 const PARKED_COST_S: f32 = 1.0e6;
 
+/// Отступ цели прессинга от границы поля, м (геометрия, не коэффициент).
+const PRESS_EDGE_MARGIN_M: f32 = 1.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assignment {
     pub kind: u8,
@@ -232,6 +235,11 @@ impl DefenseState {
 
     /// Целевые точки особых обязанностей в текущей геометрии.
     fn press_target(&self, cfg: &DefenseConfig, inp: &Inputs) -> Vec2 {
+        // Цель не за линиями поля: иначе прессингующий на скорости выбегает за границу.
+        Self::in_pitch(inp, self.press_target_raw(cfg, inp))
+    }
+
+    fn press_target_raw(&self, cfg: &DefenseConfig, inp: &Inputs) -> Vec2 {
         let v = inp.owner_vel;
         // Упреждение: встречаем владельца там, где он будет.
         let o = inp.att_pos[inp.owner] + v * cfg.press.lead_s;
@@ -518,7 +526,7 @@ impl DefenseState {
             let a = self.assign[slot];
             plan.kind[slot] = a.kind;
             plan.target_player[slot] = NO_REF;
-            plan.target[slot] = match a.kind {
+            let raw = match a.kind {
                 DUTY_ZONAL if slot != 0 => inp.anchors[a.reference as usize],
                 DUTY_PRESS => {
                     plan.target_player[slot] = inp.owner as u8;
@@ -542,7 +550,19 @@ impl DefenseState {
                 }
                 _ => inp.anchors[slot],
             };
+            plan.target[slot] = Self::in_pitch(inp, raw);
         }
+    }
+
+    /// Цель обязанности не за линиями поля (система обороны: ноль в своих воротах).
+    fn in_pitch(inp: &Inputs, t: Vec2) -> Vec2 {
+        Vec2::new(
+            t.x.clamp(PRESS_EDGE_MARGIN_M, inp.pitch_length - PRESS_EDGE_MARGIN_M),
+            t.y.clamp(
+                -inp.pitch_width * 0.5 + PRESS_EDGE_MARGIN_M,
+                inp.pitch_width * 0.5 - PRESS_EDGE_MARGIN_M,
+            ),
+        )
     }
 }
 

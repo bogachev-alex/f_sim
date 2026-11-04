@@ -286,7 +286,19 @@ fn evaluate_shield(ctx: &Ctx, pressure: f32, c: &mut Candidate) {
     c.c = loss_cost(ctx, me);
     c.u = c.p * c.v - (1.0 - c.p) * c.c * risk_weight(ctx)
         + ctx.cfg.utility.shield_value * pressure
-        - ctx.cfg.utility.hold_cost_per_s * ctx.held_s;
+        - ctx.cfg.utility.hold_cost_per_s * ctx.held_s
+        - shield_overstay(ctx);
+}
+
+/// Штраф укрывания за владение дольше `shield_max_s`: нарастающая цена, не запрет.
+fn shield_overstay(ctx: &Ctx) -> f32 {
+    // Вратарь с мячом держит его по правилам раздачи: штраф залипания его не касается.
+    if ctx.team.slots[ctx.me].group == crate::positioning::team::Group::Keeper {
+        return 0.0;
+    }
+    let ut = &ctx.cfg.utility;
+    let over = (ctx.held_s - ut.shield_max_s).max(0.0);
+    ut.shield_overstay_per_s * over
 }
 
 fn evaluate_dribble(ctx: &Ctx, c: &mut Candidate) {
@@ -466,7 +478,11 @@ fn evaluate_pass(ctx: &Ctx, pressure: f32, c: &mut Candidate, offside_exempt: bo
     let ut = &ctx.cfg.utility;
     let p_min =
         ut.min_pass_success - ut.min_pass_success_directness * (ctx.team.style.directness - 0.5);
-    if c.kind != Kind::Clearance && c.p < p_min {
+    // Затянувшееся владение: безопасный назад/в сторону выход не штрафуется как «плохой пас».
+    let outlet = ctx.held_s > ut.shield_max_s
+        && c.p >= ut.escape_min_p
+        && c.point.x - ctx.mates_pos[ctx.me].x <= ut.escape_back_ok_m;
+    if c.kind != Kind::Clearance && c.p < p_min && !outlet {
         c.u -= ut.low_success_penalty;
     }
 }

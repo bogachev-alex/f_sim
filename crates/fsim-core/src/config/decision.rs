@@ -93,6 +93,15 @@ pub struct Utility {
     /// Штраф удержания мяча: растёт с временем владения, вытесняет бесконечное ведение.
     pub hold_cost_per_s: f32,
     pub lane_clear_ref_m: f32,
+    /// Сколько секунд владения укрывание остаётся стабильным вариантом.
+    pub shield_max_s: f32,
+    /// Дополнительный штраф укрывания за каждую секунду сверх `shield_max_s`.
+    pub shield_overstay_per_s: f32,
+    /// Порог вероятности успеха, с которого пас при затянувшемся владении освобождается от
+    /// `low_success_penalty` (безопасный выход из залипания).
+    pub escape_min_p: f32,
+    /// Насколько пас вперёд разрешён при выходе из залипания, м: назад и в сторону — можно.
+    pub escape_back_ok_m: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -507,6 +516,15 @@ impl DecisionConfig {
             1.0,
         )?;
         f("utility.lane_clear_ref_m", u.lane_clear_ref_m, 0.5, 20.0)?;
+        f("utility.shield_max_s", u.shield_max_s, 1.0, 8.0)?;
+        f(
+            "utility.shield_overstay_per_s",
+            u.shield_overstay_per_s,
+            0.0,
+            1.0,
+        )?;
+        f("utility.escape_min_p", u.escape_min_p, 0.3, 0.9)?;
+        f("utility.escape_back_ok_m", u.escape_back_ok_m, 0.0, 20.0)?;
         let s = &c.softmax;
         f("softmax.base", s.base, 0.0005, 1.0)?;
         for (n, v) in [

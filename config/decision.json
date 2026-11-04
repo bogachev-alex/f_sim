@@ -56,7 +56,11 @@
     "hold_cost_per_s": 0.008,
     "min_pass_success": 0.45,
     "min_pass_success_directness": 0.3,
-    "low_success_penalty": 0.05
+    "low_success_penalty": 0.05,
+    "shield_max_s": 2.5,
+    "shield_overstay_per_s": 0.15,
+    "escape_min_p": 0.55,
+    "escape_back_ok_m": 5.0
   },
   "softmax": {
     "base": 0.0008,

@@ -28,6 +28,14 @@ Maintained by Claude. Each item says where it came from and when to resolve it. 
 - Pitch size is not varied by the match context. m6-003, deliberate.
 - Goalkeepers cannot be sent off; no outfield player takes the gloves. m6-005, deliberate.
 
+## Calibration (M8) — OPEN, REQ-M8-003/004/005 not met
+- Shipped behavior configs are the pre-calibration baseline. `fsim calibrate` (CMA-ES, CRN, holdout) works; `config/calibration.json` holds the 36-param search space. Calibrated stage-3 configs (xG coefficients kept original) are saved locally in `data/calibration/stage3_config/` (untracked); applying them breaks 9 old-bound suites (`physics`, `positioning`, `new_pathology`, `new_telemetry`, `new_penalties`, `new_corners`, `new_free_kick_play`, `new_keeper_more`, `new_full_match_golden`) and the golden hashes, so it was not shipped while acceptance is unmet.
+- Best measured (100 matches, balanced vs balanced, stage 3 + original xG): goals ~10/match (target 2.5-3), shots ~28/team (11-14), pass accuracy ~0.57 (>=0.75), passes ~1000/team (<=580), field distance ~15.6 km (<=12), sprints, corners, shot-in-box share all out of range. Stage 4 had a better objective (20.6, holdout 21.8) but worse goals/shots/accuracy.
+- Red pathologies in every run: ping-pong 11-17 (limit 8), stuck ball 16-21 s (limit 8 s), empty central box 68-80% (limit 25%).
+- Stage 3 reached goals 7.5 only by driving the xG coefficients to ~0 (xG 0.018 at 11 m): a compensation, rejected; `models.rs` xG test guards the shape.
+- Stuck ball is a hold-the-ball stalemate on the touchline: the carrier picks Shield for 5+ s because forward lanes score ~0 clearance and `low_success_penalty` makes passes worse than the slowly growing `hold_cost_per_s`. Raising `hold_cost_per_s` 0.023->0.06 roughly halves stuck time (21->10 s) but raises passes (1030->1350) and ping-pong (11->17). Needs a structural fix (escape option / safe back pass, winger support positioning), not a coefficient.
+- Next: brief for stalemate escape, then pass reception/interception mechanics (accuracy 0.5-0.57), then re-run CMA-ES and apply the result together with updated old-bound tests and goldens.
+
 ## Verification gaps
 - m5-005: the Runs layer was not seen drawn in a real browser (candidates and intent layers were). Parsing is unit-tested. Check once at M11.
 - `tasks/m5-005/handoff.json` was written by hand after a DSH transport error; evidence is my own `just check`.

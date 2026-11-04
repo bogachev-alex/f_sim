@@ -188,7 +188,7 @@ fn agg(id: &str, lo: f64, hi: f64, value: f64) -> AggRow {
 }
 
 #[test]
-fn objective_uses_ln_terms_and_weights() {
+fn objective_uses_log_ratio_terms_and_weights() {
     let mut v = empty_validation();
     v.aggregates.push(agg("out", 10.0, 11.0, 12.0));
     v.aggregates.push(agg("in", 10.0, 11.0, 10.5));
@@ -230,16 +230,19 @@ fn objective_uses_ln_terms_and_weights() {
         orderings: 4.0,
         pathologies: 5.0,
         centre_pull: 6.0,
+        aggregate_boost: Default::default(),
     };
     let b = objective(&v, &weights);
-    let agg_want = 2.0f64.ln();
-    let range_want = 1.5f64.ln();
-    let centre = 1.5 + 1.0;
+    let agg_want = (12.0f64 / 11.0).log2();
+    let range_want = (6.0f64 / 5.0).log2();
+    let dist_want = 1.5f64.ln_1p() * 0.0 + (1.0 + 0.5f64).ln();
+    let centre =
+        (12.0f64 / 10.5).log2().abs() + (10.5f64 / 10.5).log2().abs() + (5.0f64 / 7.0).log2().abs();
     let want = agg_want
-        + 2.0 * range_want
+        + 2.0 * dist_want
         + 3.0 * range_want
         + 4.0 * 2.0f64.ln()
-        + 5.0 * 1.2f64.ln()
+        + 5.0 * 0.2
         + 6.0 * centre;
     assert!((b.total - want).abs() < 1e-12, "{} vs {want}", b.total);
     assert!((b.part("aggregates") - agg_want).abs() < 1e-12);

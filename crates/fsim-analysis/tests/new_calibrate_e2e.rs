@@ -36,7 +36,7 @@ fn temp() -> Temp {
 fn shipped_config_paths_exist_inside_ranges() {
     let calib = shipped();
     let values = initial_values(&calib, &config_dir()).unwrap();
-    assert_eq!(values.len(), 7);
+    assert_eq!(values.len(), calib.params.len());
     for (p, v) in calib.params.iter().zip(values) {
         assert!(p.lo <= v && v <= p.hi, "{}:{} = {v}", p.file, p.path);
     }

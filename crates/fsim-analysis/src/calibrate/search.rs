@@ -1,6 +1,10 @@
 //! Цикл поиска, чекпоинты и файлы `data/calibration/` (`REQ-M8-001`).
 
 use super::cmaes::{bound_penalty, clip_unit, CmaEs};
+
+/// Вес квадратичного штрафа за выход из куба параметров: порядка самой цели (десятки), а не
+/// штрафа за негодный конфиг (`cmaes.penalty`), иначе любой выход за границу забивает цель.
+const BOUND_WEIGHT: f64 = 50.0;
 use super::config::Calibration;
 use super::driver::{initial_norm, Evaluator};
 use super::objective::Breakdown;
@@ -104,7 +108,7 @@ fn step(
     for r in &raw {
         let clipped = clip_unit(r);
         let mut b = evaluator.evaluate(&clipped, generation);
-        let penalty = bound_penalty(r, &clipped, calib.cmaes.penalty);
+        let penalty = bound_penalty(r, &clipped, BOUND_WEIGHT);
         if penalty > 0.0 {
             b.total += penalty;
             b.parts.push(super::objective::Part {

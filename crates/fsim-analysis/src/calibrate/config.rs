@@ -56,6 +56,10 @@ pub struct Weights {
     pub orderings: f64,
     pub pathologies: f64,
     pub centre_pull: f64,
+    /// Множители веса отдельных агрегатов по `id` (по умолчанию 1): подчёркивают метрики, которые
+    /// оптимизатор иначе приносит в жертву остальным.
+    #[serde(default)]
+    pub aggregate_boost: std::collections::BTreeMap<String, f64>,
 }
 
 /// Параметры CMA-ES.

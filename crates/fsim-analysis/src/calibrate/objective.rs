@@ -41,32 +41,41 @@ impl Breakdown {
     }
 }
 
-/// `ln(1 + d)` — сглаженное отклонение.
+/// `ln(1 + d)` — сглаженное отклонение для распределений и порядков.
 fn term(d: f64) -> f64 {
     (1.0 + d.max(0.0)).ln()
 }
 
+/// Нижняя граница значения под логарифмом относительно границы: порядка тысячной доли.
+const LOG_FLOOR: f64 = 1.0e-3;
+
+/// Верхний предел вклада одной патологии (в кратностях порога): иначе одно значение
+/// заглушает остальные.
+const PATHOLOGY_CAP: f64 = 5.0;
+
+/// Отклонение от диапазона в «удвоениях»: во сколько раз значение ниже `lo` или выше `hi`,
+/// `log2`. Агрегаты разных порядков (голы, доли) сравнимы, а выигрыш от «0,5 вместо 50 ударов»
+/// не теряется под логарифмом расстояния.
 fn range_dev(value: f64, lo: f64, hi: f64) -> f64 {
-    let width = hi - lo;
-    if width <= 0.0 {
+    if lo <= 0.0 || hi <= 0.0 {
         return 0.0;
     }
     if value < lo {
-        (lo - value) / width
+        (lo / value.max(lo * LOG_FLOOR)).log2()
     } else if value > hi {
-        (value - hi) / width
+        (value / hi).log2()
     } else {
         0.0
     }
 }
 
+/// Удаление значения от середины диапазона в «удвоениях».
 fn range_centre(value: f64, lo: f64, hi: f64) -> f64 {
-    let width = hi - lo;
-    if width <= 0.0 {
-        0.0
-    } else {
-        (value - 0.5 * (lo + hi)).abs() / width
+    let mid = 0.5 * (lo + hi);
+    if mid <= 0.0 {
+        return 0.0;
     }
+    (value.max(mid * LOG_FLOOR) / mid).log2().abs()
 }
 
 /// Посчитать цель для готовой валидации.
@@ -76,13 +85,14 @@ pub fn objective(v: &Validation, w: &Weights) -> Breakdown {
     let mut centre = 0.0;
     for a in &v.aggregates {
         if let Some(value) = a.value {
-            aggregates += term(range_dev(value, a.lo, a.hi));
+            let boost = w.aggregate_boost.get(&a.id).copied().unwrap_or(1.0);
+            aggregates += boost * range_dev(value, a.lo, a.hi);
             centre += range_centre(value, a.lo, a.hi);
         }
     }
     for r in &v.ranges {
         if let Some(value) = r.value {
-            ranges += term(range_dev(value, r.lo, r.hi));
+            ranges += range_dev(value, r.lo, r.hi);
             centre += range_centre(value, r.lo, r.hi);
         }
     }
@@ -105,7 +115,7 @@ pub fn objective(v: &Validation, w: &Weights) -> Breakdown {
             if p.max <= 0.0 {
                 0.0
             } else {
-                term(((p.value - p.max) / p.max).max(0.0))
+                ((p.value - p.max) / p.max).clamp(0.0, PATHOLOGY_CAP)
             }
         })
         .sum();

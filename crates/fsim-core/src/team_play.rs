@@ -152,9 +152,18 @@ impl TeamPlay {
                 ball: world_to_team(k, ball, half_len),
                 attack_w: world.teams[k].attack_w,
             };
+            // Открывание — только в матче и только когда мяч реально у ног (флаг прошлого
+            // тика: 1 — ведение); в сценариях мяч задан скриптом, у стандартов мяч вне игры.
+            let carrier = if world.teams[k].has_ball && self.offside_clamp && world.ball_mode == 1 {
+                self.owner[k]
+            } else {
+                None
+            };
             let mut mates = [Vec2::ZERO; SLOTS];
             let mut opps = [Vec2::ZERO; SLOTS];
-            for i in 0..SLOTS {
+            // Без владельца позиции не нужны: не переводим их каждый тик.
+            let active = if carrier.is_some() { SLOTS } else { 0 };
+            for i in 0..active {
                 let n = k * SLOTS + i;
                 let o = (1 - k) * SLOTS + i;
                 mates[i] = world_to_team(
@@ -168,13 +177,6 @@ impl TeamPlay {
                     half_len,
                 );
             }
-            // Открывание — только в матче и только когда мяч реально у ног (флаг прошлого
-            // тика: 1 — ведение); в сценариях мяч задан скриптом, у стандартов мяч вне игры.
-            let carrier = if world.teams[k].has_ball && self.offside_clamp && world.ball_mode == 1 {
-                self.owner[k]
-            } else {
-                None
-            };
             let support = SupportInput {
                 carrier,
                 mates: &mates,

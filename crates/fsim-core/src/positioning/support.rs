@@ -5,6 +5,7 @@ use super::team::{Group, TeamSetup};
 use crate::config::AttackShape;
 use crate::data::STARTERS;
 use glam::Vec2;
+use std::sync::OnceLock;
 
 /// Сколько направлений вокруг владельца перебирается при выборе открытой точки.
 const SUPPORT_CANDIDATES: usize = 24;
@@ -88,6 +89,17 @@ struct Candidate {
     open: f32,
 }
 
+/// Углы и единичные векторы направлений: одинаковы для всех вызовов, считаются однажды.
+fn directions() -> &'static [(f32, Vec2); SUPPORT_CANDIDATES] {
+    static DIRS: OnceLock<[(f32, Vec2); SUPPORT_CANDIDATES]> = OnceLock::new();
+    DIRS.get_or_init(|| {
+        core::array::from_fn(|j| {
+            let angle = core::f32::consts::TAU * j as f32 / SUPPORT_CANDIDATES as f32;
+            (angle, Vec2::new(libm::cosf(angle), libm::sinf(angle)))
+        })
+    })
+}
+
 /// Кандидаты на окружности; считаются один раз на команду, а не на каждого партнёра.
 fn candidates(
     c: Vec2,
@@ -97,14 +109,18 @@ fn candidates(
 ) -> [Candidate; SUPPORT_CANDIDATES] {
     let [x_lo, x_hi, y_lim] = limits;
     let mut out = [Candidate::default(); SUPPORT_CANDIDATES];
-    for (j, cand) in out.iter_mut().enumerate() {
-        let angle = core::f32::consts::TAU * j as f32 / SUPPORT_CANDIDATES as f32;
-        let p = c + Vec2::new(libm::cosf(angle), libm::sinf(angle)) * att.support_dist_m;
+    for (cand, &(angle, dir)) in out.iter_mut().zip(directions()) {
+        let p = c + dir * att.support_dist_m;
         let point = Vec2::new(p.x.clamp(x_lo, x_hi), p.y.clamp(-y_lim, y_lim));
-        let open = opps
-            .iter()
-            .map(|o| o.distance(point))
-            .fold(f32::MAX, f32::min);
+        // Корень один на кандидата: минимум квадратов даёт то же расстояние.
+        let mut open_sq = f32::MAX;
+        for o in opps {
+            let d = o.distance_squared(point);
+            if d < open_sq {
+                open_sq = d;
+            }
+        }
+        let open = open_sq.sqrt();
         *cand = Candidate { angle, point, open };
     }
     out
@@ -140,10 +156,15 @@ fn most_open(
     best
 }
 
-/// Угловое расстояние между направлениями (радианы, 0..pi).
+/// Угловое расстояние между направлениями из `0..2pi` (радианы, 0..pi).
 #[inline]
 fn angle_gap(a: f32, b: f32) -> f32 {
-    let d =
-        (a - b + core::f32::consts::PI).rem_euclid(core::f32::consts::TAU) - core::f32::consts::PI;
-    d.abs()
+    use core::f32::consts::{PI, TAU};
+    let mut d = a - b + PI;
+    if d < 0.0 {
+        d += TAU;
+    } else if d >= TAU {
+        d -= TAU;
+    }
+    (d - PI).abs()
 }

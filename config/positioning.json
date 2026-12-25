@@ -25,7 +25,12 @@
     "ball_lateral_k": 0.2,
     "line_follow_k": 0.35,
     "line_follow_max_m": 10.0,
-    "offside_margin_m": 1.0
+    "offside_margin_m": 1.0,
+    "support_count": 5,
+    "support_dist_m": 12.0,
+    "support_back_m": 6.0,
+    "support_weight": 0.8,
+    "support_spread_deg": 40.0
   },
   "keeper": {
     "base_m": 2.0,

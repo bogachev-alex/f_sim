@@ -16,14 +16,24 @@ impl<S: FrameSink> LiveMatch<S> {
         self.world.tick as f32 / self.hz as f32 / 60.0
     }
 
-    /// Периодическая оценка: стиль по счёту всегда, замена — только на остановке.
+    /// Стиль по счёту — раз в `eval_period_s`; замена — на любой остановке, иначе короткая
+    /// остановка между оценками терялась и матч мог пройти без замен.
     pub(super) fn coach_tick(&mut self) {
         if self.coach_mode == CoachMode::Off || self.is_finished() {
             return;
         }
-        if self.world.tick < self.coach_next_eval {
-            return;
+        if self.world.tick >= self.coach_next_eval {
+            self.coach_style_eval();
         }
+        if matches!(self.state, BallState::Dead { .. }) {
+            for k in 0..2 {
+                self.coach_sub(k, false);
+            }
+        }
+    }
+
+    /// Периодическая оценка стиля по счёту.
+    fn coach_style_eval(&mut self) {
         self.coach_next_eval = self.world.tick + self.secs_to_ticks(self.coach_cfg.eval_period_s);
         let minute = self.minute();
         for k in 0..2 {
@@ -33,11 +43,6 @@ impl<S: FrameSink> LiveMatch<S> {
             self.apply_style(k, delta);
             if !delta.is_zero() {
                 self.stats.style_shifts[k] += 1;
-            }
-        }
-        if matches!(self.state, BallState::Dead { .. }) {
-            for k in 0..2 {
-                self.coach_sub(k, false);
             }
         }
     }

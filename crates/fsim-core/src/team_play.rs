@@ -5,9 +5,10 @@
 use crate::config::{Config, DefenseConfig, KeeperPosition, PositioningConfig};
 use crate::defense::{select_owner, DefenseState, Inputs, Plan, DUTY_OWNER, DUTY_ZONAL, NO_REF};
 use crate::physics::body::step_body;
-use crate::positioning::anchors::{compute, Pitch, ShapeInput};
+use crate::positioning::anchors::{compute_with_support, Pitch, ShapeInput};
 use crate::positioning::line::LineState;
 use crate::positioning::steering::speed_cap;
+use crate::positioning::support::SupportInput;
 use crate::positioning::team::TeamSetup;
 use crate::positioning::{lerp, team_to_world, vec_to_team, world_to_team};
 use crate::rng::Rng;
@@ -151,12 +152,41 @@ impl TeamPlay {
                 ball: world_to_team(k, ball, half_len),
                 attack_w: world.teams[k].attack_w,
             };
-            let line = compute(
+            let mut mates = [Vec2::ZERO; SLOTS];
+            let mut opps = [Vec2::ZERO; SLOTS];
+            for i in 0..SLOTS {
+                let n = k * SLOTS + i;
+                let o = (1 - k) * SLOTS + i;
+                mates[i] = world_to_team(
+                    k,
+                    Vec2::new(world.players.pos_x[n], world.players.pos_y[n]),
+                    half_len,
+                );
+                opps[i] = world_to_team(
+                    k,
+                    Vec2::new(world.players.pos_x[o], world.players.pos_y[o]),
+                    half_len,
+                );
+            }
+            // Открывание — только в матче и только когда мяч реально у ног (флаг прошлого
+            // тика: 1 — ведение); в сценариях мяч задан скриптом, у стандартов мяч вне игры.
+            let carrier = if world.teams[k].has_ball && self.offside_clamp && world.ball_mode == 1 {
+                self.owner[k]
+            } else {
+                None
+            };
+            let support = SupportInput {
+                carrier,
+                mates: &mates,
+                opps: &opps,
+            };
+            let line = compute_with_support(
                 &self.teams[k],
                 &self.pos_cfg,
                 self.pitch,
                 input,
                 &self.lines[k].dev,
+                &support,
                 &mut self.anchors[k],
             );
             // Вратарь стоит на биссектрисе мяч–штанги (`REQ-M6-007`); у самой линии

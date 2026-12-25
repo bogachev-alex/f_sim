@@ -1,6 +1,7 @@
 //! Якорные точки игроков команды в системе команды.
 
 use super::lerp;
+use super::support::SupportInput;
 use super::team::{Group, TeamSetup};
 use crate::config::{PhaseOffset, PositioningConfig};
 use crate::data::STARTERS;
@@ -54,6 +55,26 @@ pub fn compute(
     pitch: Pitch,
     input: ShapeInput,
     line_dev: &[f32; STARTERS],
+    out: &mut [Vec2; STARTERS],
+) -> LineX {
+    let mates = [Vec2::ZERO; STARTERS];
+    let opps = [Vec2::ZERO; STARTERS];
+    let support = SupportInput {
+        carrier: None,
+        mates: &mates,
+        opps: &opps,
+    };
+    compute_with_support(team, cfg, pitch, input, line_dev, &support, out)
+}
+
+/// Как `compute`, плюс открывание партнёров под владельца мяча (`support`).
+pub fn compute_with_support(
+    team: &TeamSetup,
+    cfg: &PositioningConfig,
+    pitch: Pitch,
+    input: ShapeInput,
+    line_dev: &[f32; STARTERS],
+    support: &SupportInput,
     out: &mut [Vec2; STARTERS],
 ) -> LineX {
     let st = &team.style;
@@ -128,6 +149,7 @@ pub fn compute(
             lerp(def_y, att_y, w).clamp(-y_lim, y_lim),
         );
     }
+    super::support::apply(team, &cfg.attack, [x_lo, x_hi, y_lim], w, support, out);
     LineX {
         defense: def_back,
         attack: att_back,

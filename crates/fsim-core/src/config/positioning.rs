@@ -45,6 +45,16 @@ pub struct AttackShape {
     pub line_follow_max_m: f32,
     /// Нападающие держатся не дальше линии офсайда соперника плюс этот запас (когда включён).
     pub offside_margin_m: f32,
+    /// Открывание под мяч: сколько ближайших партнёров предлагают себя владельцу.
+    pub support_count: u32,
+    /// Расстояние точки предложения от владельца мяча, м.
+    pub support_dist_m: f32,
+    /// Насколько точка предложения может быть позади линии мяча, м.
+    pub support_back_m: f32,
+    /// Доля смещения якоря к точке предложения (0 — не открываться).
+    pub support_weight: f32,
+    /// Минимальный угол между точками соседних партнёров, градусы.
+    pub support_spread_deg: f32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -204,6 +214,16 @@ impl PositioningConfig {
         f("attack.line_follow_k", a.line_follow_k, 0.0, 1.0)?;
         f("attack.line_follow_max_m", a.line_follow_max_m, 0.0, 30.0)?;
         f("attack.offside_margin_m", a.offside_margin_m, 0.0, 10.0)?;
+        f("attack.support_count", a.support_count as f32, 0.0, 5.0)?;
+        f("attack.support_dist_m", a.support_dist_m, 8.0, 25.0)?;
+        f("attack.support_back_m", a.support_back_m, 0.0, 20.0)?;
+        f("attack.support_weight", a.support_weight, 0.0, 1.0)?;
+        f(
+            "attack.support_spread_deg",
+            a.support_spread_deg,
+            10.0,
+            90.0,
+        )?;
 
         let k = &c.keeper;
         f("keeper.base_m", k.base_m, 0.0, 10.0)?;

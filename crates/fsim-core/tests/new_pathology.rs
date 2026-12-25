@@ -179,9 +179,9 @@ fn same_seed_same_telemetry_and_merge_sums() {
 fn result_hash_unchanged() {
     // Хэши m7-001 (seed 1..=3) до добавления счётчиков патологий.
     const BEFORE: [u64; 3] = [
-        0xfadc_287b_23a0_caa8,
-        0xadd8_2f97_6f1c_7fe8,
-        0x1df2_f2e6_ae76_1ce0,
+        0x539d_1321_33e4_8377,
+        0xc4bc_a0fa_3301_5171,
+        0x6a3c_f705_2d5a_b5cf,
     ];
     let cfg = embedded::config().unwrap();
     for (i, want) in BEFORE.iter().enumerate() {
